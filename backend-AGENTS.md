@@ -1,7 +1,7 @@
 ---
 rule_id: backend-agents
-version: 1.12.0
-last_updated: 2026-08-14
+version: 1.99.0
+last_updated: 2026-10-17
 dependencies: [agents-root]
 ---
 
@@ -13,10 +13,10 @@ dependencies: [agents-root]
 - 触发场景：涉及 Repository、数据库、Riverpod 依赖注入、平台服务、配置、启动方式、打包发布时阅读
 
 ### 常见任务入口
-- 改 Repository 或数据库结构：先看数据访问规则与迁移约束
-- 改依赖注入、配置、连接串：先看配置规则与运行约束
+- 改 Repository 或数据库结构：先看数据访问规则与数据库迁移规则
+- 改依赖注入、配置、连接串：先看配置与环境规则
 - 改平台服务（相机、位置、传感器等）：先看平台服务规则
-- 改构建、发布、打包流程：先看交付规则与验证要求
+- 改构建、发布、打包流程：先看发布规则与发布交付规则
 - 补基础设施回归：先看 `提交前最小回归`
 
 ---
@@ -24,8 +24,9 @@ dependencies: [agents-root]
 ## 技术栈
 
 ### 数据与配置
-- 数据访问：drift（本地 SQLite，响应式查询；2026-08-29 对齐 WarmPantry 技术栈，本项目无远程服务）
-- 序列化：drift 生成数据类为主，备份 JSON 等对外格式用手动映射
+- 数据访问：drift（本地 SQLite，响应式查询；表定义 + build_runner 生成实体类）
+- 序列化：drift 生成数据类为主，对外 JSON 等格式用手动映射；`freezed` / `json_serializable` 仅在确有需要时引入
+- 网络（可选，仅需要远程服务的项目）：`dio`（推荐，含拦截器）/ `http`，必须有超时控制、错误处理和重试策略
 - 依赖注入：Riverpod（Provider 注入）
 
 ### 平台服务
@@ -35,11 +36,6 @@ dependencies: [agents-root]
 - `shared_preferences`：轻量存储
 - `flutter_secure_storage`：安全存储
 - `permission_handler`：权限管理
-
-### 发布
-- Android：AAB / APK 签名发布
-- iOS：IPA 发布（需 macOS 构建环境）
-- 版本、发布目录和运行命令必须可追踪
 
 ### 依赖注入规范（Riverpod）
 - 使用 Riverpod Provider 配置依赖注入
@@ -61,39 +57,39 @@ final itemListProvider = AsyncNotifierProvider.autoDispose<ItemListNotifier, Lis
 });
 ```
 
-如果仓库已经有真实实现，以现有代码为准，不要强行重构或替换技术栈。
-技术债务与重构判断遵循根 `AGENTS.md` 的全局规则。
+### 技术选择原则
+- 如果仓库已经有真实实现，以现有代码为准，不要强行重构或替换技术栈；但「以现有实现为准」只适用于对该实现所属项目自身做增量改动——新建解决方案或全新子项目时，按已加载技能与本项目规则族声明的标准结构建项，同仓库其他项目的简化结构不构成豁免。
+技术选型（含版本）默认对齐工作区已加载技能（skills）声明的栈与仓库既有项目栈；与两者冲突时，显式列出冲突项与各自依据交用户裁决，禁止静默给出技能栈之外的版本或组件。
+技术债务与重构判断遵循 `collaboration-AGENTS.md` 的「纠错、回退与重构」。
 
 ---
 
 ## 主动建议规则
-- 发现业务逻辑放错层、Repository 与 Service 职责混杂、数据访问不一致或异常处理不一致时，应主动提醒
-- 发现数据模型、存储结构、配置策略或平台服务可能影响历史数据、兼容性或权限安全时，必须先说明风险，不得直接扩大修改
-- 发现可以复用既有 Repository、数据访问封装、DTO、校验器或错误处理封装时，应优先建议复用
+- 发现业务逻辑放错层、Controller / 端点 / 路由与 Service 职责混杂、权限校验缺失、事务边界不清或异常处理不一致时，应主动提醒
+- 发现接口契约、DTO、存储结构、缓存策略或状态流转可能影响历史数据、兼容性或权限安全时，必须先说明风险，不得直接扩大修改
+- 发现可以复用既有服务、数据访问封装、DTO、校验器或错误处理封装时，应优先建议复用
 - 不确定业务规则、权限规则、数据含义或外部接口行为时，应按根 `AGENTS.md` 的查证优先级处理，禁止按通用经验补写规则
-
 ---
 
 ## 推荐目录结构
 
-- 基础设施目录建议按 WarmPantry 实际布局组织在 `lib/data/`（仓储、服务）与 `lib/core/`（主题、常量、工具）下，优先复用现有结构，不强制迁移。
+- 基础设施目录建议按 `lib/data/`（数据访问）与 `lib/core/`（主题、常量、工具）组织，优先复用现有结构，不强制迁移。
 
 ```text
 lib/
 ├── data/
 │   ├── database/              # drift 表定义（tables.dart）与生成的实体类
 │   ├── models/                # 视图 / 展示 DTO
-│   ├── repositories/          # 仓储（抽象类 + drift 实现）
-│   └── services/              # 业务服务（库存/备份/通知/种子/图片）
+│   ├── repositories/          # 仓储（abstract class + drift 实现）
+│   └── services/              # 业务服务（含平台服务封装）
 ├── core/
-│   ├── theme/                 # design-system token 落地
-│   ├── constants/             # 预置数据、阈值、设置键
-│   └── utils/                 # 效期规则、格式化、Result 包装
+│   ├── theme/                 # 设计 token 落地
+│   ├── constants/             # 预置数据、阈值、常量
+│   └── utils/                 # 工具函数（Result 包装、异常定义、格式化）
 ├── providers/                 # Riverpod DI、状态与命令编排
-├── router/                    # GoRouter
-├── features/                  # 每目录对应一个屏幕
+├── router/                    # GoRouter 路由定义
 ├── main.dart                  # 应用入口 + 目录装配 + ProviderScope
-└── app.dart                   # MaterialApp.router + 浅色/深色主题
+└── app.dart                   # MaterialApp.router + 主题
 ```
 
 ---
@@ -108,10 +104,10 @@ lib/
 - Repository 通过 Riverpod Provider 注入
 
 ### 数据访问规则
-- 本地数据访问使用 drift（表定义在 `lib/data/database/tables.dart`，实体类由 build_runner 生成）
-- 查询必须使用 drift DSL / 参数化变量，禁止字符串拼接构造可注入 SQL
-- 数据库连接通过 `NativeDatabase` / `LazyDatabase` 管理（`openAppDatabase` 统一入口），移动端注意及时释放资源
-- 数据库存储字段建议使用 `snake_case`，Dart 属性使用 `camelCase`，对外 JSON（备份格式）通过显式映射函数处理
+- 本地数据访问使用 drift，查询优先使用 drift DSL / 参数化变量，禁止字符串拼接构造可注入 SQL
+- 数据库连接通过 `NativeDatabase` / `LazyDatabase` 管理并集中封装，移动端注意及时释放资源
+- 数据库存储字段建议使用 `snake_case`，Dart 属性使用 `camelCase`，对外 JSON 通过显式映射函数处理
+- 需要远程服务的项目：网络请求必须有超时控制、错误处理和重试策略，关键操作考虑离线缓存或队列
 
 ### 数据库迁移规则
 - 涉及数据库结构变更时，必须同步补齐迁移脚本或等价初始化逻辑
@@ -125,12 +121,12 @@ lib/
 - 敏感信息（API 密钥、令牌等）使用 `flutter_secure_storage` 存储，禁止明文保存到 `shared_preferences` 或配置文件
 - 本地默认配置应尽量可直接运行，同时避免把密钥、真实凭据写入仓库
 - 新增配置项、命令或环境依赖时，必须同步更新相关文档
-- API 基地址等环境相关配置统一在 `lib/config/env.dart` 中管理
-- 环境变量通过 `--dart-define` 在构建时注入
+- 需要环境配置的项目：API 基地址等统一集中管理，环境变量通过 `--dart-define` 在构建时注入
+- 纯本地应用将数据库、图片、备份等目录在启动期统一装配后注入（Provider override），不散落硬编码路径
 
 ### 平台服务规则
 - 平台特定功能（相机、位置、传感器、生物识别、推送通知等）必须通过接口抽象
-- 接口定义在共享项目中（`lib/services/platform/`），实现使用对应平台插件
+- 接口定义在 `lib/data/services/`，实现使用对应平台插件
 - 平台特定代码使用 Flutter 插件（如 `image_picker`、`geolocator`），不直接编写 Platform Channel（除非插件不满足需求）
 - 权限请求必须在用户触发相关操作时才发起，禁止启动时批量请求所有权限
 - 平台服务变更时必须同步测试所有受影响平台
@@ -139,13 +135,13 @@ lib/
 
 ## 发布规则
 
-### 总体要求
+### 发布
 - 优先复用现有打包配置
-- Android 发布优先使用 AAB 格式，上传 Google Play / 国内应用商店
-- iOS 发布需在 macOS 环境下构建，使用 IPA 格式
-- 不要把密钥、签名证书或发布凭据写入仓库
-- 发布链路要可追踪
-- 清理旧版本时要保留最小回滚窗口
+- 不要把密钥、签名证书或发布凭据写入配置文件、发布产物或仓库
+- 版本、发布目录、运行命令和发布链路必须可追踪
+- 清理旧版本时保留最小回滚窗口
+- Android 优先使用 AAB 格式发布；需要直接安装或目标渠道要求时使用 APK
+- iOS 使用 IPA 格式发布，并在 macOS 环境下完成构建
 
 ### Android 发布规则
 - 签名密钥通过安全渠道管理，禁止提交到仓库
@@ -154,7 +150,7 @@ lib/
 - ProGuard / R8 混淆规则如启用，需确认反射和序列化类不被错误混淆
 
 ### iOS 发布规则
-- Info.plist 中的 `NS*UsageDescription` 必须为每个使用的权限提供用户可见说明
+- `Info.plist` 中的 `NS*UsageDescription` 必须为每个使用的权限提供用户可见说明
 - 最低支持版本需与目标市场要求匹配
 - App Store 审核相关配置（隐私政策 URL、应用类别等）需在发布前确认
 
@@ -183,10 +179,8 @@ lib/
 - 涉及数据库初始化、迁移、升级时，应至少验证一次从空环境到可运行状态的链路
 - 不要让测试或验证依赖手工准备的本地状态
 
-### 无法执行验证时
-- 必须说明未执行的验证类型
-- 必须说明未执行原因
-- 必须说明潜在影响范围和风险
+### 无法执行测试时
+- 必须说明未执行的测试类型、原因、潜在影响范围和风险
 
 ### 提交前最小回归
 - 修改构建配置、启动命令、打包脚本或平台清单时：至少执行一次 `flutter build` 与启动验证

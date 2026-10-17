@@ -1,7 +1,7 @@
 ---
 rule_id: application-agents
-version: 1.12.0
-last_updated: 2026-08-14
+version: 1.99.0
+last_updated: 2026-10-17
 dependencies: [agents-root]
 ---
 
@@ -13,9 +13,9 @@ dependencies: [agents-root]
 - 触发场景：涉及业务流程、状态管理、Service 逻辑、应用服务或应用层测试时阅读
 
 ### 常见任务入口
-- 改命令流程或状态切换：先看 Provider / 命令规则与结果处理约束
-- 改 Service 或业务规则：先看应用层职责边界与异常处理规范
-- 改 DTO、映射、结果包装：先看输入输出结构与边界约定
+- 改命令流程或状态切换：先看 Provider 规则与统一结果包装
+- 改 Service 或业务规则：先看分层边界规则与异常处理规范
+- 改 DTO、映射、结果包装：先看 DTO 与模型规则与统一结果包装
 - 补应用层回归：先看 `提交前最小回归` 与测试规则
 
 ---
@@ -30,36 +30,36 @@ dependencies: [agents-root]
 - `flutter_riverpod`：状态管理（`StateNotifier`、`AsyncNotifier`、`FutureProvider`、`StreamProvider`）
 - `drift`：本地数据访问与实体契约（表定义 + build_runner 生成数据类）
 - `go_router`：路由
-- `json_serializable` / `freezed`：本项目暂不引入（drift 生成实体 + 手写视图模型已覆盖）
+- `freezed` / `json_serializable` / `dio`：仅在项目确有需要时引入，不作为默认推荐
 
-如果仓库已经有真实实现，以现有代码为准，不要强行重构或替换技术栈。
-技术债务与重构判断遵循根 `AGENTS.md` 的全局规则。
+### 技术选择原则
+- 如果仓库已经有真实实现，以现有代码为准，不要强行重构或替换技术栈；但「以现有实现为准」只适用于对该实现所属项目自身做增量改动——新建解决方案或全新子项目时，按已加载技能与本项目规则族声明的标准结构建项，同仓库其他项目的简化结构不构成豁免。
+技术选型（含版本）默认对齐工作区已加载技能（skills）声明的栈与仓库既有项目栈；与两者冲突时，显式列出冲突项与各自依据交用户裁决，禁止静默给出技能栈之外的版本或组件。
+技术债务与重构判断遵循 `collaboration-AGENTS.md` 的「纠错、回退与重构」。
 
 ---
 
 ## 主动建议规则
-- 发现业务逻辑放错层、Provider 与 Service 职责混杂、状态管理混乱或异常处理不一致时，应主动提醒
-- 发现 Provider 状态流转、Service 逻辑、数据模型可能影响历史数据、兼容性或权限安全时，必须先说明风险，不得直接扩大修改
-- 发现可以复用既有 Service、Provider、DTO、校验器或错误处理封装时，应优先建议复用
-- 不确定业务规则、权限规则、数据含义或外部接口行为时，应按根 `AGENTS.md` 的查证优先级处理，禁止按通用经验补写规则
-
+- 发现业务逻辑放错层、ViewModel 与 Service 职责混杂、DTO 契约不稳定、结果包装不一致或异常处理不统一时，应主动提醒
+- 发现状态流转、命令执行、消息传递或业务规则可能影响既有流程、用户可见结果或数据一致性时，必须先说明风险，不得直接扩大修改
+- 发现可以复用既有 ViewModel、Service、命令封装、DTO 映射或结果包装时，应优先建议复用
+- 不确定状态流转、命令边界或业务规则时，应按根 `AGENTS.md` 的查证优先级处理，禁止按通用经验补写规则
 ---
 
 ## 推荐目录结构
 
-- 应用层目录按 WarmPantry 实际布局组织：Provider 在 `lib/providers/`，服务在 `lib/data/services/`，视图 DTO 在 `lib/data/models/`，优先复用现有结构，不强制迁移。
+- 应用层目录建议聚焦在 `lib/providers/`（状态编排）与 `lib/data/`（服务、模型、仓储）下组织，优先复用现有结构，不强制迁移。
 
 ```text
 lib/
 ├── providers/                 # Riverpod：DI、状态、派生数据、命令编排
-│   ├── core_providers.dart
-│   ├── inventory_providers.dart
-│   └── actions.dart
+│   └── xxx_provider.dart
 ├── data/
-│   ├── services/              # 业务服务（InventoryService / BackupService ...）
-│   ├── models/                # 视图 / 展示 DTO（view_models.dart）
+│   ├── services/              # 业务服务（Dart 无强制接口，建议 abstract class）
+│   ├── models/                # 视图 / 展示 DTO
 │   └── repositories/          # 仓储抽象与实现
-└── core/utils/result.dart     # 统一结果包装
+└── core/utils/
+    └── result.dart            # 统一结果包装
 ```
 
 ---
@@ -122,7 +122,7 @@ lib/
 - DTO 是视图层与业务逻辑层之间的稳定契约，变更时必须同步更新相关映射和调用方
 - 若仓库已有真实实体或 DTO 结构，优先沿用现状，不为模板强行改名或重组
 - 数据转换规则应集中放在 Service 或明确的映射层，不散落在 Page 或 Repository 调用点
-- 推荐使用 drift 生成实体数据类作为实体契约；视图 / 展示 DTO 手写（放在 `lib/data/models/`），不引入 freezed
+- 实体契约使用 drift 生成数据类；视图 / 展示 DTO 手写并按需实现 `copyWith`、`==`、`hashCode`
 
 ### 统一结果包装
 - Service 层方法返回值统一使用项目既有的结果包装类型
@@ -166,25 +166,28 @@ class Failure<T> extends Result<T> {
 
 ### 代码组织规范
 - 一个文件只放一个主对象：Provider、Service、Repository、Entity、DTO 各自独立文件，文件名与主对象一致。
-- DTO / Model 组织：实体契约由 drift 表定义与生成类承载（`lib/data/database/`）；视图 DTO 放 `lib/data/models/`，按业务域分文件
+- DTO / Model 组织：实体契约由 drift 表定义与生成类承载（`lib/data/database/`）；视图 DTO 放 `lib/data/models/`，按业务域分文件。
 - 触发拆分的信号：职责混杂、同文件出现多个主类、字段持续堆叠、跨多个不相关业务。
 - 允许例外：仅服务当前文件的私有辅助类型、freezed 生成的联合类型成员、测试 fixture。
 - 反模式：一个 `models.dart` 堆放所有实体 / DTO；把多个不相关 Provider 或 Service 塞进同一文件。
+- 如果编写注释（含 dartdoc、行内注释等），统一使用中文，不使用纯英文注释；必要的英文标识、协议字段名或框架关键字可保留原文；不在注释里泄露密钥、token、连接串或真实生产地址。
 
 ---
 
 ## 测试规则
 
 ### 提交前最小回归
-- 默认执行：`flutter test`
-- Provider、命令、Service 改动：至少验证一项业务流程、状态流转或错误分支
+- 默认执行：项目现有的编译、静态检查或单元测试
+- ViewModel、命令、Provider、Service 改动：至少验证一项业务流程、状态流转或错误分支
 - DTO、映射、结果包装改动：至少验证输入输出结构和边界条件
 - 与数据访问、集成或配置相关的改动：至少补一项联调或等价验证，证明真实链路生效
+- 默认执行：`flutter test`
 
 ### 总体要求
-- 影响行为的改动应优先补充或更新测试
+- 影响行为的改动应优先补充或更新测试，而不是只修改实现代码
+- 对新增或变更的关键业务判断、计算、状态流转和幂等逻辑，应先编写能暴露错误的测试，再实现使其通过；不适合测试先行时，说明原因并采用合适的验证方式
 - 若本次改动未补测试，必须在最终说明中写明原因和风险
-- 测试应覆盖真实业务行为，而不是只覆盖静态分支
+- 测试应覆盖真实业务行为，不要只覆盖静态渲染或无意义分支
 
 ### 应用层测试
 - Provider 状态变更、命令执行、消息发送发生变化时，应补充对应测试
@@ -197,8 +200,6 @@ class Failure<T> extends Result<T> {
 - 不要让测试依赖本地人工状态或不可控外部环境
 
 ### 无法执行测试时
-- 必须说明未执行的测试类型
-- 必须说明未执行原因
-- 必须说明潜在影响范围和风险
+- 必须说明未执行的测试类型、原因、潜在影响范围和风险
 
 ---
