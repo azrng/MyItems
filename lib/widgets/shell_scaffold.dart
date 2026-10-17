@@ -106,7 +106,7 @@ class ShellScaffold extends ConsumerWidget {
                     ],
                   ),
                 ),
-                // 中央 FAB：56x56 r20 accent 纯色，上浮叠压 TabBar 顶部
+                // 中央 FAB：56x56 r20 accent 纯色，上浮叠压 TabBar 顶部；按压缩放反馈
                 Positioned(
                   top: 0,
                   child: _AddFab(onTap: () => context.push('/editor')),
@@ -170,35 +170,50 @@ class _TabItem extends StatelessWidget {
   }
 }
 
-class _AddFab extends StatelessWidget {
+class _AddFab extends StatefulWidget {
   final VoidCallback onTap;
   const _AddFab({required this.onTap});
 
   @override
+  State<_AddFab> createState() => _AddFabState();
+}
+
+class _AddFabState extends State<_AddFab> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Material(
-      elevation: 0,
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          width: 56,
-          height: 56,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            color: scheme.primary,
-            boxShadow: [
-              BoxShadow(
-                color: scheme.onSurface.withValues(alpha: 0.28),
-                blurRadius: 28,
-                offset: const Offset(0, 12),
-                spreadRadius: -10,
-              ),
-            ],
+    return GestureDetector(
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTapCancel: () => setState(() => _pressed = false),
+      onTap: widget.onTap,
+      child: AnimatedScale(
+        scale: _pressed ? 0.92 : 1.0,
+        duration: const Duration(milliseconds: 100),
+        curve: Curves.easeOut,
+        child: Material(
+          elevation: 0,
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              color: scheme.primary,
+              boxShadow: [
+                BoxShadow(
+                  color: scheme.onSurface.withValues(alpha: 0.28),
+                  blurRadius: 28,
+                  offset: const Offset(0, 12),
+                  spreadRadius: -10,
+                ),
+              ],
+            ),
+            child:
+                Icon(Icons.add_rounded, color: scheme.onPrimary, size: 30),
           ),
-          child: Icon(Icons.add_rounded, color: scheme.onPrimary, size: 30),
         ),
       ),
     );

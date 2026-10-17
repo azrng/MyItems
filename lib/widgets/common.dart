@@ -33,7 +33,10 @@ class SectionHeader extends StatelessWidget {
           Expanded(
             child: Text(
               '$emoji $title',
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+              style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.2),
             ),
           ),
           if (action != null)
@@ -84,17 +87,8 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // 空态圆托（component_patterns.state_components.empty：56px accent-soft 圆底）
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: scheme.primaryContainer,
-                shape: BoxShape.circle,
-              ),
-              alignment: Alignment.center,
-              child: Text(emoji, style: const TextStyle(fontSize: 26)),
-            ),
+            // 空态圆托 + 轻呼吸（_BreathingEmoji 自带控制器，减弱动态时静止）
+            _BreathingEmoji(emoji: emoji),
             const SizedBox(height: 14),
             Text(title,
                 textAlign: TextAlign.center,
@@ -238,18 +232,41 @@ class StatCard extends StatelessWidget {
             children: [
               // Flexible 防止长文本值（最常消耗物品名）在窄卡内右溢出
               Flexible(
-                child: Text(value,
-                    maxLines: 1,
-                    overflow: isText ? TextOverflow.ellipsis : TextOverflow.clip,
-                    style: TextStyle(
-                        fontSize: isText ? 14 : 26,
-                        fontWeight: FontWeight.w700,
-                        fontFeatures: isText
-                            ? null
-                            : const [FontFeature.tabularFigures()],
-                        color: alert
-                            ? scheme.onPrimaryContainer
-                            : scheme.onSurface)),
+                child: isText
+                    ? Text(value,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: alert
+                                ? scheme.onPrimaryContainer
+                                : scheme.onSurface))
+                    // 纯数字值：300ms count-up，数字"跑"出来（活力感；减弱动态直接呈现终值）
+                    : TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0, end: 1),
+                        duration: disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 500),
+                        curve: Curves.easeOutCubic,
+                        builder: (context, t, _) {
+                          final numVal = num.tryParse(value) ?? 0;
+                          final current = (numVal * t);
+                          final shown = numVal is int || numVal == current.roundToDouble()
+                              ? current.round()
+                              : (current * 10).round() / 10;
+                          return Text('$shown',
+                              style: TextStyle(
+                                  fontSize: 26,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures()
+                                  ],
+                                  color: alert
+                                      ? scheme.onPrimaryContainer
+                                      : scheme.onSurface));
+                        },
+                      ),
               ),
               if (suffix != null)
                 Text(' ${suffix!}',
@@ -346,5 +363,63 @@ class HorizontalEdgeFade extends StatelessWidget {
       blendMode: BlendMode.dstIn,
       child: child,
     );
+  }
+}
+
+/// 空态 emoji 托盘：1.0→1.06→1.0 呼吸循环（1.8s）。
+/// 减弱动态时静止在 1.0；controller 随组件释放。
+class _BreathingEmoji extends StatefulWidget {
+  final String emoji;
+
+  const _BreathingEmoji({required this.emoji});
+
+  @override
+  State<_BreathingEmoji> createState() => _BreathingEmojiState();
+}
+
+class _BreathingEmojiState extends State<_BreathingEmoji>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    // 减弱动态：不启动循环，静止呈现
+    if (disableAnimationsOf(context)) {
+      return _tray(1.0);
+    }
+    final scale = Tween(begin: 1.0, end: 1.06).animate(CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeInOut,
+    ));
+    _controller.repeat(reverse: true);
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) =>
+          Transform.scale(scale: scale.value, child: child),
+      child: _tray(1.0),
+    );
+  }
+
+  Widget _tray(double scale) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: 56,
+      height: 56,
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer,
+        shape: BoxShape.circle,
+      ),
+      alignment: Alignment.center,
+      child: Text(widget.emoji, style: const TextStyle(fontSize: 26)),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
   }
 }

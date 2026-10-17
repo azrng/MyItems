@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/actions.dart';
+import '../../providers/core_providers.dart';
 import '../../providers/inventory_providers.dart';
 import '../../data/models/view_models.dart';
 import '../../widgets/app_feedback.dart';
@@ -130,37 +131,60 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
             Expanded(
               child: selecting
                   ? _MultiSelectBody(views: views)
-                  : views.isEmpty
-                      ? EmptyState(
-                          emoji: '🧺',
-                          title: query.isEmpty ? '还没有物品' : '没有匹配的物品',
-                          subtitle: query.isEmpty
-                              ? '点击下方 ＋ 添加第一件，把囤货安排明白'
-                              : '换个关键词或清除筛选试试',
-                          actionLabel: query.isEmpty ? '去添加物品' : null,
-                          onAction: query.isEmpty
-                              ? () => context.push('/editor')
-                              : null,
-                        )
-                      : GridView.builder(
-                          controller:
-                              ShellScaffold.tabScrollControllers[1],
-                          padding: EdgeInsets.fromLTRB(
-                              AppTheme.pagePadding,
-                              4,
-                              AppTheme.pagePadding,
-                              104 +
-                                  MediaQuery.viewPaddingOf(context).bottom),
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            mainAxisSpacing: 10,
-                            crossAxisSpacing: 10,
-                            childAspectRatio: 0.80,
-                          ),
-                          itemCount: views.length,
-                          itemBuilder: (context, i) => ItemCard(view: views[i]),
-                        ),
+                  // 空态↔网格 300ms crossfade，切换不硬跳（region-only 过渡）
+                  : AnimatedSwitcher(
+                      duration: disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 300),
+                      child: views.isEmpty
+                          ? EmptyState(
+                              key: const ValueKey('empty'),
+                              emoji: '🧺',
+                              title: query.isEmpty ? '还没有物品' : '没有匹配的物品',
+                              subtitle: query.isEmpty
+                                  ? '点击下方 ＋ 添加第一件，把囤货安排明白'
+                                  : '换个关键词或清除筛选试试',
+                              actionLabel:
+                                  query.isEmpty ? '去添加物品' : null,
+                              onAction: query.isEmpty
+                                  ? () => context.push('/editor')
+                                  : null,
+                            )
+                          : RefreshIndicator(
+                              color: Theme.of(context).colorScheme.primary,
+                              backgroundColor:
+                                  Theme.of(context).colorScheme.surfaceContainerLowest,
+                              onRefresh: () async {
+                                await ref
+                                    .read(inventoryRepositoryProvider)
+                                    .getAllSettings(); // 触发流重查即可，数据本身是响应式
+                                await Future.delayed(
+                                    const Duration(milliseconds: 300));
+                              },
+                              child: GridView.builder(
+                                key: const ValueKey('grid'),
+                                controller:
+                                    ShellScaffold.tabScrollControllers[1],
+                                padding: EdgeInsets.fromLTRB(
+                                    AppTheme.pagePadding,
+                                    4,
+                                    AppTheme.pagePadding,
+                                    118 +
+                                        MediaQuery.viewPaddingOf(context)
+                                            .bottom),
+                                gridDelegate:
+                                    const SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: 2,
+                                  mainAxisSpacing: 10,
+                                  crossAxisSpacing: 10,
+                                  childAspectRatio: 0.80,
+                                ),
+                                itemCount: views.length,
+                                itemBuilder: (context, i) =>
+                                    ItemCard(view: views[i]),
+                              ),
+                            ),
+                    ),
             ),
           ],
         ),
@@ -314,7 +338,7 @@ class _MultiSelectBody extends ConsumerWidget {
           AppTheme.pagePadding,
           4,
           AppTheme.pagePadding,
-          104 + MediaQuery.viewPaddingOf(context).bottom),
+          118 + MediaQuery.viewPaddingOf(context).bottom),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
         mainAxisSpacing: 10,

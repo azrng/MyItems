@@ -116,18 +116,21 @@ class WeekBars extends StatelessWidget {
                 Expanded(
                   child: Column(
                     children: [
+                      // 有值柱最小 6px 立得住；零值柱画 2px 圆点基线，图表永远有"地平线"
                       AnimatedContainer(
                         duration: disableAnimationsOf(context)
                             ? Duration.zero
                             : const Duration(milliseconds: 400),
                         curve: Curves.easeOutCubic,
-                        height: 76 * (values[i] / maxV),
-                        width: 22,
+                        height: values[i] == 0
+                            ? 2
+                            : (76 * (values[i] / maxV)).clamp(6.0, 76.0),
+                        width: values[i] == 0 ? 6 : 22,
                         decoration: BoxDecoration(
-                          borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(7)),
+                          borderRadius: BorderRadius.circular(
+                              values[i] == 0 ? 1 : 7),
                           color: values[i] == 0
-                              ? scheme.surfaceContainerHighest
+                              ? scheme.outlineVariant
                               : scheme.primary,
                         ),
                       ),

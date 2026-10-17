@@ -45,7 +45,7 @@ class _ConsumePageState extends ConsumerState<ConsumePage> {
               AppTheme.pagePadding,
               12,
               AppTheme.pagePadding,
-              104 + MediaQuery.viewPaddingOf(context).bottom),
+              118 + MediaQuery.viewPaddingOf(context).bottom),
           children: [
             Row(
               children: [

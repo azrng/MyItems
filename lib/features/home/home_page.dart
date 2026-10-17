@@ -33,7 +33,7 @@ class HomePage extends ConsumerWidget {
               AppTheme.pagePadding,
               12,
               AppTheme.pagePadding,
-              104 + MediaQuery.viewPaddingOf(context).bottom),
+              118 + MediaQuery.viewPaddingOf(context).bottom),
           children: [
             _GreetHeader(settings: settings, now: now),
             const SizedBox(height: 18),

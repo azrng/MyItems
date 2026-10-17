@@ -39,7 +39,7 @@ class MinePage extends ConsumerWidget {
               AppTheme.pagePadding,
               12,
               AppTheme.pagePadding,
-              104 + MediaQuery.viewPaddingOf(context).bottom),
+              118 + MediaQuery.viewPaddingOf(context).bottom),
           children: [
             HeroCard(
               nickname: settings.nickname,

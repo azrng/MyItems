@@ -36,6 +36,29 @@ CustomTransitionPage<T> _slidePage<T>(Widget child, GoRouterState state) {
   );
 }
 
+/// Tab 分支切换：150ms fade + 8px slide（轻到不抢注意力，消除硬切闪变）。
+CustomTransitionPage<T> _fadePage<T>(Widget child, GoRouterState state) {
+  return CustomTransitionPage<T>(
+    key: state.pageKey,
+    child: child,
+    transitionDuration: const Duration(milliseconds: 150),
+    reverseTransitionDuration: const Duration(milliseconds: 150),
+    transitionsBuilder: (context, animation, secondary, child) {
+      final curved =
+          CurvedAnimation(parent: animation, curve: Curves.easeOut);
+      return FadeTransition(
+        opacity: curved,
+        child: SlideTransition(
+          position: Tween<Offset>(
+                  begin: const Offset(0, 0.02), end: Offset.zero)
+              .animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
 GoRouter buildRouter(Ref ref) {
   return GoRouter(
     navigatorKey: rootNavigatorKey,
@@ -56,16 +79,16 @@ GoRouter buildRouter(Ref ref) {
         builder: (context, state, shell) => ShellScaffold(shell: shell),
         branches: [
           StatefulShellBranch(routes: [
-            GoRoute(path: '/home', pageBuilder: (c, s) => _slidePage(const HomePage(), s)),
+            GoRoute(path: '/home', pageBuilder: (c, s) => _fadePage(const HomePage(), s)),
           ]),
           StatefulShellBranch(routes: [
-            GoRoute(path: '/library', pageBuilder: (c, s) => _slidePage(const LibraryPage(), s)),
+            GoRoute(path: '/library', pageBuilder: (c, s) => _fadePage(const LibraryPage(), s)),
           ]),
           StatefulShellBranch(routes: [
-            GoRoute(path: '/consume', pageBuilder: (c, s) => _slidePage(const ConsumePage(), s)),
+            GoRoute(path: '/consume', pageBuilder: (c, s) => _fadePage(const ConsumePage(), s)),
           ]),
           StatefulShellBranch(routes: [
-            GoRoute(path: '/mine', pageBuilder: (c, s) => _slidePage(const MinePage(), s)),
+            GoRoute(path: '/mine', pageBuilder: (c, s) => _fadePage(const MinePage(), s)),
           ]),
         ],
       ),

@@ -35,7 +35,9 @@ class ItemCard extends ConsumerWidget {
     final statusLabel =
         ExpiryHelper.statusLabel(v.status, v.effectiveExpiry, DateTime.now());
 
-    return InkWell(
+    // 入场弹跳：淡入 + 轻微上移 + scale 0.96→1（TweenAnimationBuilder 只在首帧播，
+    // 滚动复用不重播，天然有界；减弱动态时零时长直接呈现）
+    Widget card = InkWell(
       onTap: () {
         if (selecting) {
           // 必须赋新 Set：原地 add/remove 后回填同一实例，Riverpod 判 identical 不通知，UI 冻结
@@ -158,6 +160,21 @@ class ItemCard extends ConsumerWidget {
           ],
         ),
       ),
+    );
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 350),
+      curve: Curves.easeOutBack,
+      builder: (context, t, child) => Opacity(
+        opacity: t.clamp(0.0, 1.0),
+        child: Transform.translate(
+          offset: Offset(0, 12 * (1 - t)),
+          child: Transform.scale(scale: 0.96 + 0.04 * t, child: child),
+        ),
+      ),
+      child: card,
     );
   }
 
