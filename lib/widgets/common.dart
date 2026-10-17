@@ -236,17 +236,21 @@ class StatCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Text(value,
-                  maxLines: isText ? 1 : null,
-                  overflow: isText ? TextOverflow.ellipsis : null,
-                  style: TextStyle(
-                      fontSize: isText ? 14 : 26,
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: isText
-                          ? null
-                          : const [FontFeature.tabularFigures()],
-                      color:
-                          alert ? scheme.onPrimaryContainer : scheme.onSurface)),
+              // Flexible 防止长文本值（最常消耗物品名）在窄卡内右溢出
+              Flexible(
+                child: Text(value,
+                    maxLines: 1,
+                    overflow: isText ? TextOverflow.ellipsis : TextOverflow.clip,
+                    style: TextStyle(
+                        fontSize: isText ? 14 : 26,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: isText
+                            ? null
+                            : const [FontFeature.tabularFigures()],
+                        color: alert
+                            ? scheme.onPrimaryContainer
+                            : scheme.onSurface)),
+              ),
               if (suffix != null)
                 Text(' ${suffix!}',
                     style: TextStyle(
