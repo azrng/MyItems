@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>页面状态规范 · 暖仓 WarmPantry</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Nunito:wght@600;700;800;900&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="assets/warmpantry.css">
+</head>
+<body class="sub" data-page="states">
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg"><symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 0 1 13-5.2l2 2M19.5 12a7.5 7.5 0 0 1-13 5.2l-2-2"/><path d="M19.5 3.5V9h-5.5M4.5 20.5V15h5.5"/></symbol></svg>
+
+<div class="app">
+  <div class="sub-head">
+    <a class="back" href="index.html"><svg class="ic"><use href="#i-back"/></svg></a>
+    <h1>页面状态规范</h1>
+  </div>
+  <div class="pad">
+
+    <!-- Loading：骨架屏 -->
+    <div class="h-row rv"><div><div class="eyebrow">LOADING</div><h2 style="font-size:17px;font-weight:900;margin-top:3px">骨架屏（cream-2 呼吸脉冲）</h2></div></div>
+    <div class="card rv" style="padding:14px 16px;margin-bottom:8px">
+      <div class="skel-row"><div class="skel skel-circle"></div><div style="flex:1"><div class="skel skel-line w40"></div><div class="skel skel-line w80" style="margin-bottom:0"></div></div></div>
+      <div class="skel-row"><div class="skel skel-circle"></div><div style="flex:1"><div class="skel skel-line w60"></div><div class="skel skel-line w80" style="margin-bottom:0"></div></div></div>
+    </div>
+    <div class="skel-grid rv" style="margin-bottom:22px">
+      <div class="skel-card"><div class="skel skel-block" style="margin-bottom:9px"></div><div class="skel skel-line w80"></div><div class="skel skel-line w40" style="margin-bottom:0"></div></div>
+      <div class="skel-card"><div class="skel skel-block" style="margin-bottom:9px"></div><div class="skel skel-line w80"></div><div class="skel skel-line w40" style="margin-bottom:0"></div></div>
+    </div>
+
+    <!-- Empty -->
+    <div class="h-row rv"><div><div class="eyebrow">EMPTY</div><h2 style="font-size:17px;font-weight:900;margin-top:3px">空数据（场景 emoji + 引导）</h2></div></div>
+    <div class="card rv" style="margin-bottom:22px">
+      <div class="empty">
+        <div class="empty-ico">🧺</div>
+        <h3>物品库还是空的</h3>
+        <p>把囤的第一件宝贝放进暖仓，效期和余量就有人帮你记着了</p>
+        <button class="btn primary" data-toast="演示：跳转添加物品">去添加第一件物品</button>
+      </div>
+    </div>
+
+    <!-- Error -->
+    <div class="h-row rv"><div><div class="eyebrow">ERROR</div><h2 style="font-size:17px;font-weight:900;margin-top:3px">异常（可读原因 + 重试）</h2></div></div>
+    <div class="card rv" style="margin-bottom:22px">
+      <div class="error">
+        <div class="error-ico">⚠️</div>
+        <h3>列表加载失败</h3>
+        <p>本地数据库打开异常，你的数据没有丢失；也可以从最近的备份恢复</p>
+        <button class="btn primary" data-toast="演示：重新加载数据"><svg class="ic" style="width:15px;height:15px"><use href="#i-refresh"/></svg>重试</button>
+        <a class="link" href="backup.html">从备份恢复 ›</a>
+      </div>
+    </div>
+
+    <!-- 成功 / 撤销 -->
+    <div class="h-row rv"><div><div class="eyebrow">SUCCESS &amp; UNDO</div><h2 style="font-size:17px;font-weight:900;margin-top:3px">成功反馈（toast / 5 秒撤销）</h2></div></div>
+    <div class="card rv" style="padding:16px;display:flex;flex-direction:column;gap:10px;margin-bottom:22px">
+      <button class="btn ghost" id="demoToast" style="width:100%">试一试：成功 toast</button>
+      <button class="btn ghost" id="demoUndo" style="width:100%">试一试：5 秒撤销 Snackbar</button>
+    </div>
+
+    <!-- 离线降级 -->
+    <div class="h-row rv"><div><div class="eyebrow">OFFLINE</div><h2 style="font-size:17px;font-weight:900;margin-top:3px">离线降级（本地数据可用）</h2></div></div>
+    <div class="card rv" style="padding:14px 16px;margin-bottom:8px">
+      <div class="offbar">📴 当前离线 · 云端同步暂停，本地记录照常可用</div>
+      <p class="notice" style="margin-top:0">联网后自动补同步，不需要手动操作</p>
+    </div>
+
+    <p class="notice rv">📐 四态组件为全页面标准：列表页加载用骨架、空数据给引导、异常给重试路径、写操作成功不打断流程（toast/撤销）。无障碍：动效尊重系统「减弱动态效果」。</p>
+  </div>
+</div>
+
+<div class="snackbar" id="snackbar"><span id="sbMsg"></span><button id="sbUndo" type="button">撤销</button></div>
+<div class="toast" id="toast"><span>✅</span><span id="toastMsg"></span></div>
+<script src="assets/app.js"></script>
+<script>
+(function(){
+  var bar=document.getElementById('snackbar'),barTimer=null;
+  function hideBar(){bar.classList.remove('on')}
+  document.getElementById('demoToast').onclick=function(){
+    var t=document.getElementById('toast');document.getElementById('toastMsg').textContent='已保存到暖仓';
+    t.classList.add('on');setTimeout(function(){t.classList.remove('on')},2200);
+  };
+  document.getElementById('demoUndo').onclick=function(){
+    document.getElementById('sbMsg').textContent='已消耗 鲜牛奶 ×1';
+    bar.classList.add('on');clearTimeout(barTimer);barTimer=setTimeout(hideBar,5000);
+  };
+  document.getElementById('sbUndo').onclick=function(){hideBar();
+    var t=document.getElementById('toast');document.getElementById('toastMsg').textContent='已撤销，余量已还原';
+    t.classList.add('on');setTimeout(function(){t.classList.remove('on')},2200);
+  };
+})();
+</script>
+</body>
+</html>

@@ -5,9 +5,10 @@
 
 meta:
   name: "暖仓 WarmPantry 设计系统"
-  version: "2.0.0"
-  last_updated: "2026-08-27"
+  version: "2.1.0"
+  last_updated: "2026-10-17"
   status: "启用中"
+  revision_note: "2.1.0 轻量精致修订：全组件去渐变改平面 token 填充；文字对比度全量达 WCAG AA（≥4.5）；阴影收敛为 card/pop 两级；圆角收敛 5 档；新增骨架屏/空态/错误态/成功反馈组件；补 prefers-reduced-motion 与 :focus-visible；平台目标补 iOS"
   source_of_truth: "doc/prototype/assets/warmpantry.css"
   owners:
     - "design"
@@ -21,6 +22,7 @@ meta:
     local_db: "drift"
     target_platforms:
       - "Android"
+      - "iOS"
   usage:
     read_order:
       - "在进行任何 UI 改动前阅读本文件"
@@ -39,15 +41,16 @@ product:
   style_keywords:
     - "奶油暖盘"
     - "温暖"
-    - "柔和"
-    - "手账感"
-    - "原生感"
+    - "轻量精致"
+    - "平面填充 + 精细描边"
+    - "账本感衬线数字"
   ui_goal:
     - "遵循 Material 3 设计语言，充分利用 Flutter 原生能力"
     - "信息层级清晰，效期状态一眼可辨"
+    - "卡片以描边分层为主、弱投影为辅，浮层才使用重投影；禁止装饰性渐变与玻璃拟态滥用"
     - "库存数字用衬线字体强调'账本感'，正文保持易读黑体"
     - "触摸友好，关键操作区域满足最小触摸目标要求"
-    - "动效克制自然，增强操作反馈而非装饰"
+    - "动效克制自然，增强操作反馈而非装饰；尊重系统减弱动态效果设置"
 
 # ============================================================
 # 颜色 Token（来源 warmpantry.css :root 与 html.dark）
@@ -62,14 +65,17 @@ tokens:
     line-soft: { light: "#F0E6D3", dark: "#37301F", role: "边框-弱（卡片描边常用）" }
 
     ink:       { light: "#3D352A", dark: "#F0E7D6", role: "文字-主" }
-    ink-soft:  { light: "#6E6250", dark: "#BDB09A", role: "文字-次要" }
-    ink-faint: { light: "#A3947C", dark: "#847761", role: "文字-弱化/占位" }
+    ink-soft:  { light: "#6E6250", dark: "#BDB09A", role: "文字-次要（对 cream 底 ≥4.9:1）" }
+    # 2.1：ink-faint 提深达 AA（4.5:1），仅承载非关键信息的 caption/eyebrow 可按 ink-soft 弱化档使用
+    ink-faint: { light: "#7E6F55", dark: "#97896E", role: "文字-弱化/占位（对 cream-1 4.5:1，深色 5.2:1）" }
 
     # 主品牌色：陶土橙
     accent:      { light: "#DE7931", dark: "#E08A45", role: "primary；FAB、主按钮、激活态" }
-    accent-deep: { light: "#BE5E18", dark: "#EF9E5D", role: "onPrimaryContainer / 强调链接色" }
+    # 2.1：链接/强调文字色加深至 AA（原 #BE5E18 仅 4.27:1）
+    accent-deep: { light: "#A95117", dark: "#EF9E5D", role: "强调文字 / 链接 / 图标着色（on cream-0 5.3:1）" }
     accent-soft: { light: "#F8E4CF", dark: "#3D2D1B", role: "primaryContainer / 图标软底" }
-    on-accent:   { light: "#FFF7EC", dark: "#FFF6EA", role: "主按钮/FAB 文字" }
+    # 2.1：主按钮取消渐变，实底 accent 上配深字提升可读（4.9:1）
+    on-accent:   { light: "#3A2008", dark: "#2A1503", role: "主按钮 / FAB 文字与图标" }
 
     # 分类色系（Category.ColorKey 六组 soft-strong 色对，同时用于图表）
     olive:  { strong: { light: "#79905B", dark: "#9CB37E" }, soft: { light: "#E4EAD5", dark: "#2C3421" } }
@@ -79,8 +85,13 @@ tokens:
     gold:   { strong: { light: "#D9A441", dark: "#E0B45E" }, soft: { light: "#F6EBCE", dark: "#39301A" } }
     danger: { strong: { light: "#CB5840", dark: "#E07A5F" }, soft: { light: "#F8E0D8", dark: "#3D241B" } }
 
-    # gold 系在 soft 底上的可读文字色（深浅两版固定值，见 css t-yel）
-    gold-text-on-soft: { light: "#9C7313", dark: "#E0B45E" }
+    # 2.1 状态色文字（用于 tag/天数等 soft 底或 cream 底上的可读文字，全部 ≥4.5:1）
+    olive-text:  { light: "#58693F", dark: "#9CB37E", role: "olive-soft 底上的文字" }
+    rose-text:   { light: "#8F4658", dark: "#D892A4", role: "rose-soft 底上的文字" }
+    teal-text:   { light: "#33655B", dark: "#74AC9E", role: "teal-soft 底上的文字" }
+    violet-text: { light: "#5F5480", dark: "#A99BCB", role: "violet-soft 底上的文字" }
+    danger-text: { light: "#B03C24", dark: "#E07A5F", role: "danger-soft 底上的文字 / 红色天数" }
+    gold-text-on-soft: { light: "#83600F", dark: "#E0B45E", role: "gold 系在 soft 底上的可读文字色" }
 
   # ============================================================
   # 语义化颜色映射（Material 3 ColorScheme 对应）
@@ -89,7 +100,7 @@ tokens:
     text:
       primary: "colorScheme.onSurface（ink）"
       secondary: "colorScheme.onSurfaceVariant（ink-soft）"
-      muted: "ink-faint"
+      muted: "ink-faint（仅非关键信息；关键信息用 ink-soft）"
       disabled: "colorScheme.onSurface.withOpacity(0.38)"
       inverse: "colorScheme.onPrimary"
       link: "accent-deep"
@@ -103,16 +114,17 @@ tokens:
       default: "colorScheme.outline（line）"
       weak: "colorScheme.outlineVariant（line-soft）"
       focus: "colorScheme.primary（accent）"
-    status_tags:  # Tag/Badge 五级色阶，对应 css .t-*
-      red:  { bg: "danger.soft", text: "danger.strong" }
-      org:  { bg: "accent-soft", text: "accent-deep" }
-      yel:  { bg: "gold.soft", text: "gold-text-on-soft" }
-      grn:  { bg: "olive.soft", text: "olive.strong" }
-      gry:  { bg: "cream-2", text: "ink-faint" }
-    expiry_days:  # 临期剩余天数着色，对应 css .d-red/.d-org/.d-yel
-      red: "danger.strong"
+    status_tags:  # Tag/Badge 五级色阶，对应 css .t-*；2.1 起文字用 *-text 达标色
+      red:  { bg: "danger.soft", text: "danger-text" }
+      org:  { bg: "accent-soft", text: "accent-deep（4.6:1）" }
+      yel:  { bg: "gold.soft", text: "gold-text-on-soft（4.9:1）" }
+      grn:  { bg: "olive.soft", text: "olive-text" }
+      gry:  { bg: "cream-2", text: "ink-faint（浅色 4.7:1）" }
+    expiry_days:  # 临期剩余天数着色，对应 css .d-red/.d-org/.d-yel/.d-grn
+      red: "danger-text"
       orange: "accent-deep"
       yellow: "gold-text-on-soft"
+      green: "olive-text"
 
   # ============================================================
   # Material 3 ThemeData 映射
@@ -125,12 +137,13 @@ tokens:
       light_scheme: |
         ColorScheme(
           brightness: Brightness.light,
-          primary: Color(0xFFDE7931), onPrimary: Color(0xFFFFF7EC),
-          primaryContainer: Color(0xFFF8E4CF), onPrimaryContainer: Color(0xFFBE5E18),
+          primary: Color(0xFFDE7931), onPrimary: Color(0xFF3A2008),
+          primaryContainer: Color(0xFFF8E4CF), onPrimaryContainer: Color(0xFFA95117),
           secondary: Color(0xFF559487), onSecondary: Color(0xFFFFFFFF),
           tertiary: Color(0xFF8B7DB0),
           error: Color(0xFFCB5840), onError: Color(0xFFFFFFFF),
           surface: Color(0xFFFBF4E8), onSurface: Color(0xFF3D352A),
+          onSurfaceVariant: Color(0xFF6E6250),
           surfaceContainerHighest: Color(0xFFF3E9D6),
           surfaceContainerLowest: Color(0xFFFFFCF5),
           outline: Color(0xFFEBDEC7), outlineVariant: Color(0xFFF0E6D3),
@@ -138,12 +151,13 @@ tokens:
       dark_scheme: |
         ColorScheme(
           brightness: Brightness.dark,
-          primary: Color(0xFFE08A45), onPrimary: Color(0xFFFFF6EA),
+          primary: Color(0xFFE08A45), onPrimary: Color(0xFF2A1503),
           primaryContainer: Color(0xFF3D2D1B), onPrimaryContainer: Color(0xFFEF9E5D),
           secondary: Color(0xFF74AC9E), onSecondary: Color(0xFF10201C),
           tertiary: Color(0xFFA99BCB),
           error: Color(0xFFE07A5F), onError: Color(0xFF2A130B),
           surface: Color(0xFF1C1712), onSurface: Color(0xFFF0E7D6),
+          onSurfaceVariant: Color(0xFFBDB09A),
           surfaceContainerHighest: Color(0xFF322A20),
           surfaceContainerLowest: Color(0xFF262019),
           outline: Color(0xFF41382A), outlineVariant: Color(0xFF37301F),
@@ -158,14 +172,15 @@ tokens:
     font_family:
       ui: "系统默认黑体（PingFang SC / MiSans / Microsoft YaHei，Flutter 自动映射），对应原型 Nunito 的圆润气质以系统字体近似"
       numeric: "Fraunces（计划打包 ttf 资产，wght 500–600 子集），用于统计数字、倒计时天数、金额等衬线数字；2026-08-29 实施状态：暂未打包字体文件，fontFamilyFallback 回退系统 serif，账本感成立；后续下载子集打包后无需改代码"
-    font_size:
+    font_size:  # 2.1 收敛为 8 档，卡片正文统一 13.5
       eyebrow: "10（letter-spacing 0.24em 全大写小标签）"
       caption: "10.5–11"
-      body-s: "12–13.5"
-      body: "13.5–14"
+      body-s: "12–12.5"
+      body: "13.5（列表/卡片正文基线）"
       title: "17–18"
       headline: "20–21"
       stat-number: "26–30（衬线数字）"
+      stat-number-sm: "17–20（卡内衬线数字）"
     font_weight:
       regular: "FontWeight.w600（UI 文字基线偏重）"
       semibold: "FontWeight.w700"
@@ -186,17 +201,16 @@ tokens:
     card_padding: "12–17"
     tabbar_clearance: "底部内容需预留 ≥96px 高度给浮起 TabBar（含安全区）"
 
-  radius:
-    sm: "12（内部小块/输入框内件）"
-    md: "16–18（按钮/搜索框/弹层内卡）"
-    lg: "20–24（卡片/位置行/分类行 20；大卡片与弹层 24–28）"
-    fab: "20（中央 FAB 圆角方）"
-    full: "999（chip/tag 胶囊）"
+  radius:  # 2.1 收敛为 5 档：12 / 16 / 20 / 28 / 999
+    sm: "12（内部小块/步进钮/输入框内件）"
+    md: "16（按钮/搜索框/分段器）"
+    lg: "20（卡片/位置行/分类行/表单输入）"
+    xl: "28（底部弹层与全屏卡）"
+    full: "999（chip/tag 胶囊/圆点）"
 
-  shadow:
-    card: "0 10 26 -12 rgba(112,84,44,0.22)（dark: rgba(0,0,0,0.55)）"
-    pop: "0 18 40 -14 rgba(112,84,44,0.35)（dark: rgba(0,0,0,0.65)）"
-    fab: "0 14 26 -8 rgba(190,94,24,0.65)"
+  shadow:  # 2.1 收敛两级：card 用于浮起卡片，pop 仅用于弹层/TabBar/FAB；普通卡片以 line-soft 描边分层，不加投影
+    card: "0 4 14 -6 rgba(112,84,44,0.14)（dark: rgba(0,0,0,0.45)）"
+    pop: "0 12 28 -10 rgba(112,84,44,0.28)（dark: rgba(0,0,0,0.6)）"
 
   transitions:
     fast: "150ms"
@@ -225,6 +239,7 @@ animation:
     forward_push: { type: "slide_from_right", duration: "250ms", curve: "Curves.easeOutCubic" }
     modal: { type: "slide_from_bottom", duration: "300ms", curve: "Curves.easeOutCubic" }
     default: { type: "fade + slight slide", duration: "200ms", curve: "Curves.easeOut" }
+  reduced_motion: "进入「减弱动态效果」时：转场退化为 fade 120ms、rise_in/骨架脉冲/触发器动画全部关闭，进度条与文字直接呈现终值"
 
   rise_in:  # 入场 rise，对应 css @keyframes rise
     description: "区块/列表项首次进入时自下方 16px 淡入上移"
@@ -235,6 +250,7 @@ animation:
 
   progress_meter:  # 余量进度条
     width_transition: "350–500ms cubic-bezier(0.22,0.9,0.3,1)"
+    style: "cream-2 槽 + 纯色填充（accent / danger / gold / olive-text 按效期分级），禁止渐变填充"
     usage: "扣减后进度条就地收窄，百分比文案同步过渡"
 
   count_bump:  # 今日计数跳字
@@ -261,13 +277,17 @@ animation:
 
   accessibility:
     rule: "所有动效必须响应 MediaQuery.disableAnimations 关闭"
-    fab_bob: "原型 FAB 上下浮动属装饰动画，实现默认关闭或极低幅度，不视为必还原项"
+    focus_visible: "键盘/开关导航聚焦必须显示 2px accent 焦点环（css :focus-visible），触摸态不显示"
+    text_scale: "正文支持系统字体缩放至 1.3x 不截断（关键数值区用 FittedBox/省略保护布局）"
+    contrast: "正文与功能文字对所在底色 ≥4.5:1（token 已定档，禁止回退旧色值）"
+    fab_bob: "FAB 浮动装饰动画已删除，不属于设计还原项"
 
   glass_morphism:
+    allowed: "仅 TabBar 一处"
     tabbar:
       blur: "14"
       background: "cream-0 92% 不透明度（dark 用 #241E17 92%）"
-      note: "仅 TabBar 使用 BackdropFilter；列表滚动区域禁用"
+      note: "仅 TabBar 使用 BackdropFilter；列表滚动区域禁用；不新增任何玻璃拟态表面"
 
 # ============================================================
 # 图表样式规范（本周消耗柱状图 / 备份环形图）
@@ -285,8 +305,8 @@ chart_styles:
     bar_width: "≤22"
     spacing: "9"
     border_radius: "vertical(top: Radius.circular(7))"
-    idle_color: "cream-2 → line-soft 纵向渐变（dark 同理取暖黑渐变）"
-    hot_color: "accent → accent-deep 纵向渐变"
+    idle_color: "cream-2（dark 同理取暖黑 cream-2；纯色）"
+    hot_color: "accent（纯色）"
     height: "76"
 
   pie_style:  # 存储占用 donut
@@ -314,17 +334,25 @@ component_patterns:
   float_tabbar:  # css .tabbar
     container: "悬浮胶囊 68 高 r26 cream-0 92% blur14 边框 line 投影 pop，左右留 14 边距"
     items: "四 Tab：图标 21 + 文字 10 w900；未选 ink-faint，选中 accent-deep + tdot"
-    center_fab: "56x56 r20 accent→accent-deep 渐变，上浮叠压 TabBar 顶部，阴影 fab"
+    center_fab: "56x56 r20 accent 纯色实底（无渐变），上浮叠压 TabBar 顶部，阴影 pop"
   sub_head: "子页头部：返回钮 40x40 r14 cream-0 卡片式 + h1 18 w900 + 右侧动作位；sticky 渐隐背景"
-  card: "cream-0 底 + line-soft 描边 + r-lg 圆角 + shadow-card"
+  card: "cream-0 底 + line-soft 描边 + r-lg 圆角；默认无投影，浮起卡（悬浮元素/横滑卡）才加 shadow-card"
   chip: "胶囊 chip：line 描边 cream-0 底 caption w700 ink-soft；act 态反色为 ink 底 cream-0 字；筛选 chips 横滑"
-  tag: "r8 小圆角 tag，padding 3x8，字号 10.5 w900，配色取 semantic.status_tags"
-  meter: "高 6 圆角 4 cream-2 槽 + accent→gold 横向渐变填充；数量型余量专用"
-  stat_card: "三列统计卡：eyebrow 弱标签 + 衬线大数字 26 + 说明 span；alert 变体用 accent 双色渐变底"
+  tag: "r8 小圆角 tag，padding 3x8，字号 10.5 w900，底取 soft 色、文字取对应 *-text 达标色"
+  meter: "高 6 圆角 4 cream-2 槽 + 纯色填充（accent 默认；danger/gold 按效期分级）；数量型余量专用"
+  stat_card: "三列统计卡：eyebrow 弱标签 + 衬线大数字 26 + 说明 span；alert 变体用 accent-soft 平底 + accent-deep 文字（无渐变）"
   menu_group: "我的页菜单组：eyebrow 组名 + 菜单卡（图标软底方块 36 r12 + 文案 + 右侧值/箭头），虚线分隔 line-soft"
   switch_row: "表单开关行：cream-0 卡 r15 描边 line-soft，标题 w800 + 副文案 caption；开关态用 olive"
   bottom_sheet: "r28 cream-0 弹层 pop 阴影，圆角遮罩 rgba(52,41,26,0.45)；复杂表单弹层同构（记录消耗/校正/新建分类）"
-  toast: "深棕反色 toast rgba(50,41,28,0.94) 文字 #FBF2E3 r14，位于 TabBar 上方"
+  toast: "深棕反色 toast rgba(50,41,28,0.94) 文字 #FBF2E3 r14，位于 TabBar 上方；成功前置 ✅ 图标"
+
+  # 2.1 新增：页面四态标准组件（states.html 汇总演示）
+  state_components:
+    skeleton: "骨架屏：cream-2 色块 + shimmer 微脉冲（1.4s，reduced-motion 时静默）；形状与真实卡片一致，禁止白屏与裸转圈"
+    empty: "居中 56px 场景 emoji（accent-soft 圆底）+ 标题 w900 15 + 一句原因 12 ink-soft + 主行动按钮；出现在列表主体区而非弹层"
+    error: "居中 ⚠️ + 错误标题 + 可读原因一行 + 「重试」主按钮 + 「返回」文字按钮；数据损坏类追加「从备份恢复」入口"
+    success: "toast（✅ 前缀）/ Snackbar 带 5s 撤销；不使用全屏成功页打断流程"
+    no_permission: "同 error 组件，标题「未获得权限」，按钮引导去系统设置"
 
 # ============================================================
 # 移动端模式
@@ -368,7 +396,7 @@ app_icon:
   foreground: "drawable/ic_launcher_foreground.xml：陶土橙编织提篮"
   motif: "提篮（呼应 🧺 篮子意象与「暖仓」仓储概念）"
   colors:
-    body: "accent #DE7931 → accent-deep #BE5E18 纵向渐变"
+    body: "accent #DE7931 纯色实底（启动图标为独立品牌资产，不受组件去渐变约束，可保留原渐变实现）"
     rim_handle: "accent-deep #BE5E18"
     weave: "on-accent #FFF7EC 40% 透明度"
   safe_zone: "108dp 视口，内容收在中央 21..87 安全区，防桌面遮罩裁切"
@@ -387,13 +415,17 @@ page_states:
     - "loading"
     - "empty"
     - "error"
+    - "success（操作反馈级，toast/Snackbar）"
+    - "no-permission（权限类页面）"
   guidance:
     loading:
-      implementation: "骨架屏优先（cream-2 色块），避免白屏"
+      implementation: "骨架屏优先（cream-2 色块 + shimmer，形状对齐真实内容），避免白屏；提交等待用按钮内小spinner"
     empty:
-      implementation: "场景 emoji + 一句人话原因 + 引导主按钮（如「去添加第一件物品」）"
+      implementation: "场景 emoji + 一句人话原因 + 引导主按钮（如「去添加第一件物品」）；视觉规范见 component_patterns.state_components"
     error:
       implementation: "错误信息可读，提供重试按钮；数据损坏类错误引导走备份恢复"
+    offline_degraded:
+      implementation: "无网络仅为附加提示（顶部细条），本地数据照常可用，不整页报错"
 
 # ============================================================
 # 组件使用规则
@@ -468,5 +500,7 @@ dont:
   - "不要在 Widget 树中编写业务逻辑"
   - "不要交付没有 loading / empty / error 状态的页面"
   - "不要在图表 option 中硬编码颜色，必须引用 chart_styles"
-  - "不要使用过度动效（原型中的 FAB bob 属可裁剪装饰）"
-  - "不要在列表滚动区域使用 BackdropFilter（影响性能）"
+  - "不要使用过度动效；尊重系统减弱动态效果（reduced-motion）"
+  - "不要在列表滚动区域使用 BackdropFilter（影响性能）；玻璃拟态仅限 TabBar 一处"
+  - "装饰性渐变一律不用：按钮/横幅/进度条/卡片底/柱状图均为纯色 token 填充；渐变仅保留数据编码类图表（donut 分段、色带图例）"
+  - "不要回退文字对比度：tag/天数/占位文字必须用 *-text / ink-faint 2.1 达标色值"
