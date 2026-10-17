@@ -121,7 +121,7 @@ class MinePage extends ConsumerWidget {
                   _MenuItem(
                     emoji: '💬',
                     title: '关于我们',
-                    value: 'v2.0.0',
+                    value: '关于与更新',
                     onTap: () => context.push('/about'),
                   ),
                 ],
