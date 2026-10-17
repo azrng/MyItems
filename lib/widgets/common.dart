@@ -423,3 +423,45 @@ class _BreathingEmojiState extends State<_BreathingEmoji>
     super.dispose();
   }
 }
+
+/// 按压缩放反馈（0.94→1，100ms）：宫格入口、extended FAB、可点行通用。
+/// 减弱动态时 scale 恒 1（纯 InkWell 兜底反馈仍在）。
+class PressableScale extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  final double pressedScale;
+  final BorderRadius? borderRadius;
+
+  const PressableScale({
+    super.key,
+    required this.child,
+    required this.onTap,
+    this.pressedScale = 0.94,
+    this.borderRadius,
+  });
+
+  @override
+  State<PressableScale> createState() => _PressableScaleState();
+}
+
+class _PressableScaleState extends State<PressableScale> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTapDown: widget.onTap == null ? null : (_) => setState(() => _pressed = true),
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTapCancel: () => setState(() => _pressed = false),
+      onTap: widget.onTap,
+      child: AnimatedScale(
+        scale: _pressed ? widget.pressedScale : 1.0,
+        duration: disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 100),
+        curve: Curves.easeOut,
+        child: widget.child,
+      ),
+    );
+  }
+}

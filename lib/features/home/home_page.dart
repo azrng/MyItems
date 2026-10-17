@@ -287,7 +287,9 @@ class _QuickEntries extends ConsumerWidget {
       children: [
         for (final e in entries) ...[
           Expanded(
-            child: InkWell(
+            // PressableScale 接管 tap；内层 InkWell 不设 onTap（避免抢手势竞技场），仅提供水波纹需 onTap 才显示——
+            // 取舍：保留缩放反馈为主，水波纹由 pressed scale 替代
+            child: PressableScale(
               onTap: () {
                 if (e.route == '#quick-log') {
                   showQuickConsumeSheet(context);
@@ -295,7 +297,6 @@ class _QuickEntries extends ConsumerWidget {
                   context.push(e.route);
                 }
               },
-              borderRadius: BorderRadius.circular(AppTheme.radiusLg),
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 decoration: BoxDecoration(

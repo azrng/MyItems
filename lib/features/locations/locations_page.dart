@@ -21,7 +21,8 @@ class LocationsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final locations = ref.watch(locationsProvider).value ?? const <StorageLocation>[];
+    final locations =
+        ref.watch(locationsProvider).value ?? const <StorageLocation>[];
     final views = ref.watch(activeViewsProvider);
     final expiring = ref.watch(expiringEntriesProvider);
 
@@ -35,8 +36,7 @@ class LocationsPage extends ConsumerWidget {
         .where((v) => v.activeBatches.any((b) => b.locationId == l.id))
         .length;
     int expiringOf(StorageLocation l) => expiring
-        .where((e) =>
-            e.view.activeBatches.any((b) => b.locationId == l.id))
+        .where((e) => e.view.activeBatches.any((b) => b.locationId == l.id))
         .length;
 
     return SubPage(
@@ -69,9 +69,8 @@ class LocationsPage extends ConsumerWidget {
                       // 反查走 tab 切换 + 预设位置筛选；/library 是 ShellRoute
                       // 分支根，push 会再叠一层带底部导航的 Shell 导致界面异常
                       onView: () {
-                        ref
-                            .read(selectedLocationProvider.notifier)
-                            .state = l.id;
+                        ref.read(selectedLocationProvider.notifier).state =
+                            l.id;
                         context.go('/library');
                       },
                     ),
@@ -81,12 +80,16 @@ class LocationsPage extends ConsumerWidget {
             ),
       floatingActionButton: locations.isEmpty
           ? null
-          : FloatingActionButton.extended(
-              heroTag: 'add_location',
-              backgroundColor: Theme.of(context).colorScheme.primary,
-              foregroundColor: Theme.of(context).colorScheme.onPrimary,
-              onPressed: () => showLocationSheet(context, null),
-              label: const Text('＋ 新增存放位置'),
+          : PressableScale(
+              pressedScale: 0.94,
+              onTap: () => showLocationSheet(context, null),
+              child: FloatingActionButton.extended(
+                heroTag: 'add_location',
+                backgroundColor: Theme.of(context).colorScheme.primary,
+                foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                onPressed: () => showLocationSheet(context, null),
+                label: const Text('＋ 新增存放位置'),
+              ),
             ),
     );
   }
@@ -113,75 +116,97 @@ class _LocationCard extends StatelessWidget {
     final c = Theme.of(context).extension<AppColors>()!;
     final cap = location.capacity;
     final full = cap != null && inStock >= cap;
-    final ratio = cap == null || cap <= 0 ? 0.0 : (inStock / cap).clamp(0.0, 1.0);
+    final ratio =
+        cap == null || cap <= 0 ? 0.0 : (inStock / cap).clamp(0.0, 1.0);
 
-    return InkWell(
-      // 不设长按：真机上长按反查会触发手势异常，反查入口收敛到「查看物品 ›」
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: scheme.surfaceContainerLowest,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: scheme.outlineVariant),
+    // 入场弹跳（与 ItemCard 同款）：淡入+上移+scale；减弱动态零时长
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 350),
+      curve: Curves.easeOutBack,
+      builder: (context, t, child) => Opacity(
+        opacity: t.clamp(0.0, 1.0),
+        child: Transform.translate(
+          offset: Offset(0, 12 * (1 - t)),
+          child: Transform.scale(scale: 0.96 + 0.04 * t, child: child),
         ),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                Text(location.icon ?? '📍', style: const TextStyle(fontSize: 19)),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(location.name,
-                      style: const TextStyle(
-                          fontSize: 13.5, fontWeight: FontWeight.w800)),
-                ),
-                Text('$inStock 件在库',
-                    style: TextStyle(
-                        fontSize: 11.5, fontWeight: FontWeight.w800, color: c.inkFaint)),
-                if (expiring > 0) ...[
-                  const SizedBox(width: 6),
-                  Tag('$expiring 件临期',
-                      bg: scheme.error.withValues(alpha: 0.12), fg: scheme.error),
+      ),
+      child: InkWell(
+        // 不设长按：真机上长按反查会触发手势异常，反查入口收敛到「查看物品 ›」
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: scheme.outlineVariant),
+          ),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Text(location.icon ?? '📍',
+                      style: const TextStyle(fontSize: 19)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(location.name,
+                        style: const TextStyle(
+                            fontSize: 13.5, fontWeight: FontWeight.w800)),
+                  ),
+                  Text('$inStock 件在库',
+                      style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: c.inkFaint)),
+                  if (expiring > 0) ...[
+                    const SizedBox(width: 6),
+                    Tag('$expiring 件临期',
+                        bg: scheme.error.withValues(alpha: 0.12),
+                        fg: scheme.error),
+                  ],
                 ],
-              ],
-            ),
-            const SizedBox(height: 9),
-            Row(
-              children: [
-                Expanded(child: Meter(value: ratio)),
-                const SizedBox(width: 10),
-                Text(cap == null ? '不限' : '$inStock / $cap',
-                    style: TextStyle(
-                        fontSize: 10.5, fontWeight: FontWeight.w800, color: c.inkFaint)),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                if (full)
-                  Text('别再囤啦，这里放满了 🈵',
+              ),
+              const SizedBox(height: 9),
+              Row(
+                children: [
+                  Expanded(child: Meter(value: ratio)),
+                  const SizedBox(width: 10),
+                  Text(cap == null ? '不限' : '$inStock / $cap',
                       style: TextStyle(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w800,
-                          color: scheme.onPrimaryContainer))
-                else
+                          color: c.inkFaint)),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  if (full)
+                    Text('别再囤啦，这里放满了 🈵',
+                        style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: scheme.onPrimaryContainer))
+                  else
+                    const Spacer(),
                   const Spacer(),
-                const Spacer(),
-                InkWell(
-                  onTap: onView,
-                  borderRadius: BorderRadius.circular(8),
-                  child: Text('查看物品 ›',
-                      style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          color: scheme.onPrimaryContainer)),
-                ),
-              ],
-            ),
-          ],
+                  InkWell(
+                    onTap: onView,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Text('查看物品 ›',
+                        style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: scheme.onPrimaryContainer)),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -190,7 +215,8 @@ class _LocationCard extends StatelessWidget {
 
 /// 删除位置流程（§5.8）：无在库占用直接确认删除；
 /// 有占用时必须先选承接位置，批次随删除一并移入并留移位痕。成功返回 true。
-Future<bool> _deleteLocationFlow(BuildContext context, StorageLocation edit) async {
+Future<bool> _deleteLocationFlow(
+    BuildContext context, StorageLocation edit) async {
   final container = ProviderScope.containerOf(context);
   final actions = container.read(inventoryActionsProvider);
   final scheme = Theme.of(context).colorScheme;
@@ -214,9 +240,10 @@ Future<bool> _deleteLocationFlow(BuildContext context, StorageLocation edit) asy
   }
 
   // 有在库批次占用：先选承接位置
-  final others = (container.read(locationsProvider).value ?? const <StorageLocation>[])
-      .where((l) => l.isActive && l.id != edit.id)
-      .toList();
+  final others =
+      (container.read(locationsProvider).value ?? const <StorageLocation>[])
+          .where((l) => l.isActive && l.id != edit.id)
+          .toList();
   if (others.isEmpty) {
     showToast(context, '该位置还有 $occupied 个批次存放，且没有其他位置可承接');
     return false;
@@ -254,8 +281,7 @@ Future<bool> _deleteLocationFlow(BuildContext context, StorageLocation edit) asy
               child: const Text('取消')),
           FilledButton(
             style: FilledButton.styleFrom(
-                backgroundColor: scheme.error,
-                foregroundColor: scheme.onError),
+                backgroundColor: scheme.error, foregroundColor: scheme.onError),
             onPressed: targetId == null ? null : () => Navigator.pop(ctx, true),
             child: const Text('删除并移动'),
           ),
@@ -270,7 +296,8 @@ Future<bool> _deleteLocationFlow(BuildContext context, StorageLocation edit) asy
 }
 
 /// 新增 / 编辑位置弹层（§4.7 / §5.8）。
-Future<void> showLocationSheet(BuildContext context, StorageLocation? edit) async {
+Future<void> showLocationSheet(
+    BuildContext context, StorageLocation? edit) async {
   final nameCtrl = TextEditingController(text: edit?.name ?? '');
   final capCtrl = TextEditingController(text: '${edit?.capacity ?? 10}');
   String region = edit?.region ?? PresetLocations.presetRegions.first;
@@ -299,26 +326,34 @@ Future<void> showLocationSheet(BuildContext context, StorageLocation? edit) asyn
                 ),
                 const SizedBox(height: 12),
                 const Text('所属区域',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
+                    style:
+                        TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    for (final r in [...PresetLocations.presetRegions, '?custom'])
+                    for (final r in [
+                      ...PresetLocations.presetRegions,
+                      '?custom'
+                    ])
                       if (r == '?custom')
                         ChoiceChip(
                           label: Text(customRegion ?? '＋ 新区域…'),
                           selected: region == '?custom',
                           onSelected: (_) async {
-                            final ctrl = TextEditingController(text: customRegion ?? '');
+                            final ctrl =
+                                TextEditingController(text: customRegion ?? '');
                             final name = await showDialog<String>(
                               context: context,
                               builder: (ctx) => AlertDialog(
                                 backgroundColor: scheme.surfaceContainerLowest,
                                 title: const Text('新区域名称',
-                                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
-                                content: TextField(controller: ctrl, autofocus: true),
+                                    style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w900)),
+                                content: TextField(
+                                    controller: ctrl, autofocus: true),
                                 actions: [
                                   TextButton(
                                       onPressed: () => Navigator.pop(ctx),
@@ -348,13 +383,25 @@ Future<void> showLocationSheet(BuildContext context, StorageLocation? edit) asyn
                 ),
                 const SizedBox(height: 12),
                 const Text('图标',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
+                    style:
+                        TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    for (final e in ['📦', '🧊', '❄️', '🗄️', '🧂', '🪞', '🧴', '👟', '🗃️', '🪟'])
+                    for (final e in [
+                      '📦',
+                      '🧊',
+                      '❄️',
+                      '🗄️',
+                      '🧂',
+                      '🪞',
+                      '🧴',
+                      '👟',
+                      '🗃️',
+                      '🪟'
+                    ])
                       InkWell(
                         onTap: () => setState(() => icon = e),
                         borderRadius: BorderRadius.circular(12),
@@ -368,7 +415,9 @@ Future<void> showLocationSheet(BuildContext context, StorageLocation? edit) asyn
                                 : scheme.surfaceContainerLowest,
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
-                                color: icon == e ? scheme.primary : scheme.outline),
+                                color: icon == e
+                                    ? scheme.primary
+                                    : scheme.outline),
                           ),
                           child: Text(e, style: const TextStyle(fontSize: 17)),
                         ),
@@ -387,12 +436,14 @@ Future<void> showLocationSheet(BuildContext context, StorageLocation? edit) asyn
                   TextFormField(
                     controller: capCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                        labelText: '容量上限（默认建议 10 件）'),
+                    decoration:
+                        const InputDecoration(labelText: '容量上限（默认建议 10 件）'),
                   ),
                   Text('放满后位置卡会提醒「别再囤啦」，不会阻止录入',
                       style: TextStyle(
-                          fontSize: 10.5, fontWeight: FontWeight.w600, color: scheme.onSurfaceVariant)),
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurfaceVariant)),
                 ],
                 if (edit != null) ...[
                   const SizedBox(height: 14),
@@ -415,9 +466,11 @@ Future<void> showLocationSheet(BuildContext context, StorageLocation? edit) asyn
                     child: OutlinedButton(
                       style: OutlinedButton.styleFrom(
                           foregroundColor: scheme.error,
-                          side: BorderSide(color: scheme.error.withValues(alpha: 0.5))),
+                          side: BorderSide(
+                              color: scheme.error.withValues(alpha: 0.5))),
                       onPressed: () async {
-                        final deleted = await _deleteLocationFlow(context, edit);
+                        final deleted =
+                            await _deleteLocationFlow(context, edit);
                         if (!deleted || !context.mounted) return;
                         Navigator.pop(context);
                         showToast(context, '已删除「${edit.name}」');
