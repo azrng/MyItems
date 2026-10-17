@@ -24,6 +24,49 @@ class ArchivePage extends ConsumerStatefulWidget {
 class _ArchivePageState extends ConsumerState<ArchivePage> {
   String? _chip; // 本月 / 食品 / 日化 / 药品 / 值得回购 ⭐ / null=全部
 
+  /// 筛选 chips 的可见性 key（index 0 = 全部）：选中后滚到视口中央。
+  late final List<GlobalKey> _chipKeys =
+      List.generate(ArchiveFilterChips.all.length + 1, (_) => GlobalKey());
+
+  void _selectChip(int index) {
+    setState(() => _chip = index == 0 ? null : ArchiveFilterChips.all[index - 1]);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final keyContext = _chipKeys[index].currentContext;
+      if (keyContext == null) return;
+      Scrollable.ensureVisible(
+        keyContext,
+        alignment: 0.5,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeInOut,
+      );
+    });
+  }
+
+  Widget _archiveChipBtn(BuildContext context, int i, ColorScheme scheme) {
+    final chip = i == 0 ? null : ArchiveFilterChips.all[i - 1];
+    final selected = _chip == chip;
+    return InkWell(
+      onTap: () => _selectChip(i),
+      borderRadius: BorderRadius.circular(999),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? scheme.onSurface : scheme.surfaceContainerLowest,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+              color: selected ? scheme.onSurface : scheme.outline),
+        ),
+        child: Text(chip ?? '全部',
+            style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: selected
+                    ? scheme.surfaceContainerLowest
+                    : scheme.onSurfaceVariant)),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -31,7 +74,8 @@ class _ArchivePageState extends ConsumerState<ArchivePage> {
     final archived = ref.watch(archivedViewsProvider);
     final repurchase = ref.watch(repurchaseByItemProvider);
     final now = DateTime.now();
-    final categories = ref.watch(categoriesProvider).value ?? const <Category>[];
+    final categories =
+        ref.watch(categoriesProvider).value ?? const <Category>[];
 
     var entries = archived;
     if (_chip == '本月') {
@@ -42,9 +86,11 @@ class _ArchivePageState extends ConsumerState<ArchivePage> {
               v.item.archivedAt!.year == now.year)
           .toList();
     } else if (_chip == '值得回购 ⭐') {
-      entries = entries.where((v) => repurchase.containsKey(v.item.id)).toList();
+      entries =
+          entries.where((v) => repurchase.containsKey(v.item.id)).toList();
     } else if (_chip != null) {
-      final cat = categories.where((cat) => cat.name.contains(_chip!)).firstOrNull;
+      final cat =
+          categories.where((cat) => cat.name.contains(_chip!)).firstOrNull;
       if (cat != null) {
         entries = entries.where((v) => v.item.categoryId == cat.id).toList();
       }
@@ -72,61 +118,49 @@ class _ArchivePageState extends ConsumerState<ArchivePage> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(
-                horizontal: AppTheme.pagePadding),
+            padding:
+                const EdgeInsets.symmetric(horizontal: AppTheme.pagePadding),
             child: Row(
               children: [
                 Expanded(
-                  child: StatCard(label: '累计用完', value: '${stats.total}', suffix: '件'),
+                  child: StatCard(
+                      label: '累计用完', value: '${stats.total}', suffix: '件'),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: StatCard(label: '平均使用周期', value: '${stats.avgDays}', suffix: '天'),
+                  child: StatCard(
+                      label: '平均使用周期', value: '${stats.avgDays}', suffix: '天'),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: StatCard(label: '本月归档', value: '${stats.month}', suffix: '件'),
+                  child: StatCard(
+                      label: '本月归档', value: '${stats.month}', suffix: '件'),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            height: 36,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding:
-                  const EdgeInsets.symmetric(horizontal: AppTheme.pagePadding),
-              children: [
-                for (final chip in [null, ...ArchiveFilterChips.all])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: InkWell(
-                      onTap: () => setState(() => _chip = chip),
-                      borderRadius: BorderRadius.circular(999),
-                      child: Container(
-                        padding:
-                            const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
-                        decoration: BoxDecoration(
-                          color: _chip == chip
-                              ? scheme.onSurface
-                              : scheme.surfaceContainerLowest,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                              color:
-                                  _chip == chip ? scheme.onSurface : scheme.outline),
-                        ),
-                        child: Text(chip ?? '全部',
-                            style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                color: _chip == chip
-                                    ? scheme.surfaceContainerLowest
-                                    : scheme.onSurfaceVariant)),
+          // 筛选 chips（UnconstrainedBox 抵消页面 20px 水平约束）
+          UnconstrainedBox(
+            clipBehavior: Clip.none,
+            child: SizedBox(
+              width: MediaQuery.sizeOf(context).width,
+              height: 36,
+              child: HorizontalEdgeFade(
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: AppTheme.pagePadding),
+                  children: [
+                    for (var i = 0; i < ArchiveFilterChips.all.length + 1; i++)
+                      Padding(
+                        key: _chipKeys[i],
+                        padding: const EdgeInsets.only(right: 8),
+                        child: _archiveChipBtn(context, i, scheme),
                       ),
-                    ),
-                  ),
-              ],
+                  ],
+                ),
+              ),
             ),
           ),
           Expanded(
@@ -180,7 +214,8 @@ class _ArchiveRow extends ConsumerWidget {
         children: [
           Opacity(
             opacity: 0.45,
-            child: Text(item.icon ?? '📦', style: const TextStyle(fontSize: 20)),
+            child:
+                Text(item.icon ?? '📦', style: const TextStyle(fontSize: 20)),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -199,9 +234,7 @@ class _ArchiveRow extends ConsumerWidget {
                     if (repurchase != null) ...[
                       const SizedBox(width: 6),
                       Tag(inCart ? '已在购物车' : '待购',
-                          bg: inCart
-                              ? c.oliveSoft
-                              : scheme.primaryContainer,
+                          bg: inCart ? c.oliveSoft : scheme.primaryContainer,
                           fg: inCart ? c.olive : scheme.onPrimaryContainer),
                     ],
                   ],
@@ -210,7 +243,9 @@ class _ArchiveRow extends ConsumerWidget {
                 Text(
                   '${item.archivedAt == null ? '' : '${Fmt.date(item.archivedAt!)} 用完 · '}使用 $days 天',
                   style: TextStyle(
-                      fontSize: 10.5, fontWeight: FontWeight.w600, color: c.inkFaint),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: c.inkFaint),
                 ),
               ],
             ),

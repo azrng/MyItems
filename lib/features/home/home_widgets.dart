@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/expiry_helper.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/result.dart';
+import '../../widgets/common.dart';
 import '../../providers/actions.dart';
 import '../../providers/inventory_providers.dart';
 import '../../data/models/view_models.dart';
@@ -115,24 +116,19 @@ class WeekBars extends StatelessWidget {
                 Expanded(
                   child: Column(
                     children: [
-                      Container(
+                      AnimatedContainer(
+                        duration: disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 400),
+                        curve: Curves.easeOutCubic,
                         height: 76 * (values[i] / maxV),
                         width: 22,
                         decoration: BoxDecoration(
                           borderRadius: const BorderRadius.vertical(
                               top: Radius.circular(7)),
-                          gradient: values[i] == 0
-                              ? LinearGradient(colors: [
-                                  scheme.surfaceContainerHighest,
-                                  scheme.outlineVariant,
-                                ])
-                              : const LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                      Color(0xFFDE7931),
-                                      Color(0xFFBE5E18)
-                                    ]),
+                          color: values[i] == 0
+                              ? scheme.surfaceContainerHighest
+                              : scheme.primary,
                         ),
                       ),
                       const SizedBox(height: 6),

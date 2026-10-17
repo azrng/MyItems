@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'spring_sheet.dart';
+
 
 /// 暖盘风格底部弹层（component_patterns.bottom_sheet）：r28 + 遮罩 + 深棕 toast。
 class AppBottomSheet extends StatelessWidget {
@@ -45,13 +47,8 @@ class AppBottomSheet extends StatelessWidget {
 }
 
 Future<T?> showAppSheet<T>(BuildContext context, {required Widget child}) {
-  return showModalBottomSheet<T>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    barrierColor: const Color(0x7334291A),
-    builder: (_) => child,
-  );
+  // 弹簧弹层（design-system spring_physics）：跟手拖拽 + 甩动速度带入弹簧
+  return showSpringBottomSheet<T>(context, builder: (_) => child);
 }
 
 /// 深棕 toast（位于 TabBar 上方，样式对齐原型）。

@@ -9,6 +9,7 @@ import '../../providers/actions.dart';
 import '../../providers/inventory_providers.dart';
 import '../../data/models/view_models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/shell_scaffold.dart';
 import '../../widgets/meter.dart';
 import 'consume_widgets.dart';
 import '../../widgets/app_feedback.dart';
@@ -39,8 +40,12 @@ class _ConsumePageState extends ConsumerState<ConsumePage> {
       body: SafeArea(
         bottom: false,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-              AppTheme.pagePadding, 12, AppTheme.pagePadding, 120),
+          controller: ShellScaffold.tabScrollControllers[2],
+          padding: EdgeInsets.fromLTRB(
+              AppTheme.pagePadding,
+              12,
+              AppTheme.pagePadding,
+              104 + MediaQuery.viewPaddingOf(context).bottom),
           children: [
             Row(
               children: [
@@ -86,7 +91,7 @@ class _ConsumePageState extends ConsumerState<ConsumePage> {
                   Expanded(
                     child: StatCard(
                         label: '本月消耗',
-                        value: '${monthly.monthCount}',
+                        value: Fmt.count(monthly.monthCount),
                         suffix: '件'),
                   ),
                   const SizedBox(width: 10),

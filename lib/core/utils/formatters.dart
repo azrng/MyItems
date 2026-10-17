@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'package:intl/intl.dart';
+
 /// ID 生成（无网络依赖的 UUID v4 风格字符串）。
 String newId() {
   final r = Random.secure();
@@ -64,9 +66,14 @@ class Fmt {
     return s.endsWith('.') ? s.substring(0, s.length - 1) : s;
   }
 
-  /// 文件大小
+  /// 千分位计数（≥1000 显示 1,234；zh 区域分组符）。
+  /// "读作多少"的数量用这个；序号/批次号等"读作哪个"的数字不用。
+  static String count(num v) =>
+      NumberFormat.decimalPatternDigits(decimalDigits: 0).format(v);
+
+  /// 文件大小（千分位整数 + 一位小数）
   static String bytes(int b) {
-    if (b < 1024) return '${b}B';
+    if (b < 1024) return '${count(b)}B';
     if (b < 1024 * 1024) return '${(b / 1024).toStringAsFixed(1)}KB';
     return '${(b / 1024 / 1024).toStringAsFixed(1)}MB';
   }

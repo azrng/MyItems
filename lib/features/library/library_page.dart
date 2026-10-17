@@ -9,6 +9,7 @@ import '../../providers/inventory_providers.dart';
 import '../../data/models/view_models.dart';
 import '../../widgets/app_feedback.dart';
 import '../../widgets/common.dart';
+import '../../widgets/shell_scaffold.dart';
 import 'library_state.dart';
 import 'library_widgets.dart';
 
@@ -142,11 +143,14 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                               : null,
                         )
                       : GridView.builder(
-                          padding: const EdgeInsets.fromLTRB(
+                          controller:
+                              ShellScaffold.tabScrollControllers[1],
+                          padding: EdgeInsets.fromLTRB(
                               AppTheme.pagePadding,
                               4,
                               AppTheme.pagePadding,
-                              120),
+                              104 +
+                                  MediaQuery.viewPaddingOf(context).bottom),
                           gridDelegate:
                               const SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: 2,
@@ -305,8 +309,12 @@ class _MultiSelectBody extends ConsumerWidget {
       return const EmptyState(emoji: '🤷', title: '当前筛选下没有可选择的物品');
     }
     return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(
-          AppTheme.pagePadding, 4, AppTheme.pagePadding, 120),
+      controller: ShellScaffold.tabScrollControllers[1],
+      padding: EdgeInsets.fromLTRB(
+          AppTheme.pagePadding,
+          4,
+          AppTheme.pagePadding,
+          104 + MediaQuery.viewPaddingOf(context).bottom),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
         mainAxisSpacing: 10,

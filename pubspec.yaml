@@ -32,6 +32,8 @@ dependencies:
   share_plus: ^10.0.0
   # 坚果云 WebDAV 同步：解析 PROPFIND multistatus 响应（§7.2）
   xml: ^6.5.0
+  package_info_plus: ^9.0.1
+  haptic_feedback: ^0.6.5
 
 dev_dependencies:
   flutter_test:

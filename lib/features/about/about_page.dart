@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../widgets/app_feedback.dart';
@@ -28,11 +29,21 @@ class AboutPage extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Center(
-            child: Text('v2.0.0 · Build 1',
-                style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: c.inkFaint)),
+            child: FutureBuilder<PackageInfo>(
+              future: PackageInfo.fromPlatform(),
+              builder: (context, snap) {
+                final info = snap.data;
+                final label = info == null
+                    ? '暖仓 WarmPantry'
+                    : 'v${info.version} · Build ${info.buildNumber}';
+                return Text(label,
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: c.inkFaint));
+              },
+            ),
           ),
           const SizedBox(height: 12),
           Center(

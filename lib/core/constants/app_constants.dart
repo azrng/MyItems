@@ -18,6 +18,11 @@ class SettingKeys {
   static const lastBackupOk = 'last_backup_ok';
   static const lastBackupError = 'last_backup_error';
   static const onboardingDone = 'onboarding_done';
+  // App 内更新日志：用户已读到的版本（in-app-changelog）
+  static const seenChangelogVersion = 'seen_changelog_version';
+  // 时区指纹（timezone-change 检测：名 + UTC 偏移）
+  static const lastTzName = 'last_tz_name';
+  static const lastTzOffset = 'last_tz_offset';
   static const lastUsedUnit = 'last_used_unit';
   static const bellReadDate = 'bell_read_date';
   static const draft = 'draft';

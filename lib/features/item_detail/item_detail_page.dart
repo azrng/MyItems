@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/expiry_helper.dart';
+import '../../widgets/common.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/result.dart';
 import '../../data/database/app_database.dart';
@@ -126,8 +127,8 @@ class ItemDetailPage extends ConsumerWidget {
                           : item.isArchived
                               ? '已用完，躺在归档里'
                               : '该物品暂无在库批次',
-                      style: TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w800)),
+                      style:
+                          TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                   if (item != null && !item.isArchived) ...[
                     const SizedBox(height: 18),
                     FilledButton(
@@ -346,27 +347,30 @@ class BatchCard extends ConsumerWidget {
           ),
           const SizedBox(height: 10),
           // 危险操作「✓完/删除」左置离手；−1 高频给主样式；横向滚动兜底极窄屏防溢出
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                // ✓完只清零本批次；整物用完走过期处置引导的「标记用完」
-                _act(context, '✓完',
-                    danger: true,
-                    onTap: () => showFinishBatchConfirm(context, ref, batch)),
-                if (!opened)
-                  _act(context, '开封',
-                      accent: true, onTap: () => showOpenSheet(context, batch)),
-                _act(context, '−1',
-                    accent: true, onTap: () => _consume(context, ref)),
-                _act(context, '校正',
-                    onTap: () => showAdjustSheet(context, ref, batch)),
-                _act(context, '移位',
-                    onTap: () => showMoveSheet(context, ref, batch)),
-                _act(context, '删除',
-                    danger: true,
-                    onTap: () => showDeleteBatchConfirm(context, ref, batch)),
-              ],
+          HorizontalEdgeFade(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  // ✓完只清零本批次；整物用完走过期处置引导的「标记用完」
+                  _act(context, '✓完',
+                      danger: true,
+                      onTap: () => showFinishBatchConfirm(context, ref, batch)),
+                  if (!opened)
+                    _act(context, '开封',
+                        accent: true,
+                        onTap: () => showOpenSheet(context, batch)),
+                  _act(context, '−1',
+                      accent: true, onTap: () => _consume(context, ref)),
+                  _act(context, '校正',
+                      onTap: () => showAdjustSheet(context, ref, batch)),
+                  _act(context, '移位',
+                      onTap: () => showMoveSheet(context, ref, batch)),
+                  _act(context, '删除',
+                      danger: true,
+                      onTap: () => showDeleteBatchConfirm(context, ref, batch)),
+                ],
+              ),
             ),
           ),
         ],
@@ -423,7 +427,8 @@ class BatchCard extends ConsumerWidget {
     if (receipt != null) {
       final logId = receipt.logId;
       if (logId != null) {
-        showUndoBarOn(messenger, '已消耗 ${Fmt.quantity(receipt.qty)} ${batch.unit}',
+        showUndoBarOn(
+            messenger, '已消耗 ${Fmt.quantity(receipt.qty)} ${batch.unit}',
             onUndo: () async {
           final undo = await actions.undoConsume(logId);
           if (undo.isFailure) {
@@ -431,7 +436,8 @@ class BatchCard extends ConsumerWidget {
           }
         });
       } else {
-        showToastOn(messenger, '已记录 −${Fmt.quantity(receipt.qty)} ${batch.unit}');
+        showToastOn(
+            messenger, '已记录 −${Fmt.quantity(receipt.qty)} ${batch.unit}');
       }
     } else {
       showToastOn(messenger, result.errorMessage ?? '该批次已无余量');

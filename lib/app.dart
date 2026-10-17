@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
+import 'core/constants/changelog.dart';
 import 'core/theme/app_theme.dart';
 import 'providers/actions.dart';
 import 'providers/core_providers.dart';
@@ -17,11 +19,20 @@ class WarmPantryApp extends ConsumerStatefulWidget {
 }
 
 class _WarmPantryAppState extends ConsumerState<WarmPantryApp> {
+  late final AppLifecycleListener _lifecycle = AppLifecycleListener(
+    onResume: _onResume,
+  );
+
   @override
   void initState() {
     super.initState();
     // 首帧后初始化平台服务与启动钩子，避免阻塞启动
     WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrap());
+  }
+
+  /// 回前台：时区/时钟可能已变化，重挂摘要提醒（timezone-change 惯例）。
+  Future<void> _onResume() async {
+    await ref.read(inventoryActionsProvider).handleClockShiftIfNeeded();
   }
 
   Future<void> _bootstrap() async {
@@ -32,6 +43,65 @@ class _WarmPantryAppState extends ConsumerState<WarmPantryApp> {
           },
         );
     await ref.read(inventoryActionsProvider).onAppStart();
+    await _maybeShowChangelog();
+  }
+
+  /// 升级后首次打开：弹「这次更新了什么」（首装与同版本不弹）。
+  Future<void> _maybeShowChangelog() async {
+    try {
+      final settings = ref.read(settingsProvider.notifier);
+      final seen = await settings.getSeenChangelogVersion();
+      final info = await PackageInfo.fromPlatform();
+      await settings.markChangelogSeen(info.version);
+      if (seen == null || seen == info.version) return; // 首装或已是最新
+      final changes =
+          Changelog.unseenChanges(lastSeen: seen, current: info.version);
+      if (changes.isEmpty || !mounted) return;
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: Theme.of(ctx).colorScheme.surfaceContainerLowest,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          title: const Text('这次更新了什么 ✨',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+          content: Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final line in changes)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text('· $line',
+                          style: const TextStyle(
+                              fontSize: 13.5,
+                              height: 1.6,
+                              fontWeight: FontWeight.w600)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+    } catch (_) {
+      // 版本读取失败不影响启动
+    }
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   @override
@@ -52,7 +122,19 @@ class _WarmPantryAppState extends ConsumerState<WarmPantryApp> {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       themeMode: themeMode,
+      // 移动端也显示滚动条（scrollbars 惯例，桌面端框架已自带）
+      scrollBehavior: const AlwaysScrollbarBehavior(),
       routerConfig: router,
+      // 系统大字号封顶 1.1：尊重无障碍偏好同时防止布局溢出（design-system accessibility.text_scale）
+      builder: (context, child) {
+        final mediaQuery = MediaQuery.of(context);
+        return MediaQuery(
+          data: mediaQuery.copyWith(
+            textScaler: mediaQuery.textScaler.clamp(maxScaleFactor: 1.1),
+          ),
+          child: child!,
+        );
+      },
     );
   }
 }

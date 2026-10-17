@@ -164,6 +164,16 @@ class SettingsController extends Notifier<SettingsState> {
     await _write({SettingKeys.onboardingDone: '1'});
   }
 
+  /// 读取更新日志已读版本（in-app-changelog）。
+  Future<String?> getSeenChangelogVersion() async {
+    final m = await ref.read(inventoryRepositoryProvider).getAllSettings();
+    return m[SettingKeys.seenChangelogVersion];
+  }
+
+  /// 标记更新日志已读到 [version]。
+  Future<void> markChangelogSeen(String version) =>
+      _write({SettingKeys.seenChangelogVersion: version});
+
   Future<void> setLastUsedUnit(String unit) async {
     state = state.copyWith(lastUsedUnit: unit);
     await _write({SettingKeys.lastUsedUnit: unit});

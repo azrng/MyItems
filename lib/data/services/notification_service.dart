@@ -1,4 +1,5 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -29,6 +30,14 @@ class NotificationService {
   }) async {
     if (_ready) return;
     tzdata.initializeTimeZones();
+    // 定位设备真实时区：不 setLocalLocation 时 tz.local 落在 UTC，
+    // 跨时区/夏令时场景摘要提醒会落在错的时间（timezone-change 惯例）
+    try {
+      final identifier = await FlutterTimezone.getLocalTimezone();
+      tz.setLocalLocation(tz.getLocation(identifier));
+    } catch (_) {
+      // 时区读取失败保持默认，不阻塞通知初始化
+    }
     // 频道随通知详情自动注册，无需单独 createChannel
     await _plugin.initialize(
       settings: const InitializationSettings(
@@ -97,6 +106,42 @@ class NotificationService {
   tz.TZDateTime _tz(DateTime t) {
     final local = tz.local;
     return tz.TZDateTime.from(t, local);
+  }
+
+  /// 时区/时钟变化检测（timezone-change 惯例）：时区名或 UTC 偏移与上次
+  /// 记录不同时 cancelAll 并重挂全部摘要。首次启动只记录指纹不重挂。
+  ///
+  /// [readWriteSettings]：读全量 KV → 经 transform 变换 → 写回 → 返回全量。
+  Future<bool> handleClockShift({
+    required Future<void> Function() reschedule,
+    required Future<Map<String, String>> Function(
+            Map<String, String> Function(Map<String, String>) transform)
+        readWriteSettings,
+  }) async {
+    final name = tz.local.name;
+    final offset = tz.TZDateTime.now(tz.local).timeZoneOffset.inMilliseconds;
+
+    Map<String, String> identity(Map<String, String> m) => m;
+    final current = await readWriteSettings(identity); // 只读
+    final lastName = current[SettingKeys.lastTzName];
+    final lastOffset = int.tryParse(current[SettingKeys.lastTzOffset] ?? '');
+    final changed =
+        lastName != null && (lastName != name || lastOffset != offset);
+
+    if (changed) {
+      await cancelAll();
+      await reschedule();
+    }
+
+    // 记录本次指纹
+    await readWriteSettings(
+      (m) => {
+        ...m,
+        SettingKeys.lastTzName: name,
+        SettingKeys.lastTzOffset: '$offset',
+      },
+    );
+    return changed;
   }
 
   Future<void> cancelAll() => _plugin.cancelAll();

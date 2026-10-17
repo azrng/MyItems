@@ -130,6 +130,7 @@ class _CloudSyncSectionState extends ConsumerState<CloudSyncSection> {
   }
 
   Future<void> _restore(CloudBackupEntry e) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final ok = await confirmDialog(
       context,
       title: '从云端恢复？',
@@ -150,6 +151,7 @@ class _CloudSyncSectionState extends ConsumerState<CloudSyncSection> {
   }
 
   Future<void> _delete(CloudBackupEntry e) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final ok = await confirmDialog(
       context,
       title: '删除云端备份？',

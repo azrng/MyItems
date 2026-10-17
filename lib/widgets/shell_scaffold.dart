@@ -3,13 +3,35 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/theme/app_theme.dart';
+import '../core/utils/haptics.dart';
 import '../features/library/library_state.dart';
 
-/// 四 Tab 悬浮胶囊 TabBar + 中央渐变 FAB（design-system float_tabbar / app_bar_tabs）。
+/// 四 Tab 悬浮胶囊 TabBar + 中央 FAB（design-system float_tabbar / app_bar_tabs）。
 class ShellScaffold extends ConsumerWidget {
   final StatefulNavigationShell shell;
 
   const ShellScaffold({super.key, required this.shell});
+
+  /// 四个主 Tab 页滚动体：重选 Tab 时滚回顶部（HIG/Material 规范行为）。
+  /// IndexedStack 下页面常驻，controller 与 shell 同生命周期，无需 dispose。
+  static final List<ScrollController> tabScrollControllers =
+      List.generate(4, (_) => ScrollController());
+
+  static void _onTabTap(StatefulNavigationShell shell, int i) {
+    Haptics.selection();
+    if (i == shell.currentIndex) {
+      final sc = tabScrollControllers[i];
+      if (sc.hasClients && sc.offset > 0) {
+        sc.animateTo(
+          0,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOutCubic,
+        );
+      }
+      return;
+    }
+    shell.goBranch(i, initialLocation: false);
+  }
 
   static const _tabs = [
     (icon: Icons.home_rounded, label: '首页', route: '/home'),
@@ -78,16 +100,13 @@ class ShellScaffold extends ConsumerWidget {
                           selected: current == i,
                           color: colors,
                           scheme: scheme,
-                          onTap: () => shell.goBranch(
-                            i,
-                            initialLocation: i == shell.currentIndex,
-                          ),
+                          onTap: () => _onTabTap(shell, i),
                         ),
                       ],
                     ],
                   ),
                 ),
-                // 中央 FAB：56x56 r20 accent 渐变，上浮叠压 TabBar 顶部
+                // 中央 FAB：56x56 r20 accent 纯色，上浮叠压 TabBar 顶部
                 Positioned(
                   top: 0,
                   child: _AddFab(onTap: () => context.push('/editor')),
@@ -169,17 +188,13 @@ class _AddFab extends StatelessWidget {
           height: 56,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFFDE7931), Color(0xFFBE5E18)],
-            ),
+            color: scheme.primary,
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFFBE5E18).withValues(alpha: 0.65),
-                blurRadius: 26,
-                offset: const Offset(0, 14),
-                spreadRadius: -8,
+                color: scheme.onSurface.withValues(alpha: 0.28),
+                blurRadius: 28,
+                offset: const Offset(0, 12),
+                spreadRadius: -10,
               ),
             ],
           ),

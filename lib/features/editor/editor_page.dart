@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/haptics.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/actions.dart';
 import '../../providers/core_providers.dart';
@@ -198,15 +199,18 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     FocusScope.of(context).unfocus();
     if (!(_form.currentState?.validate() ?? false)) return;
     if (_categoryId == null) {
+      Haptics.warning();
       showToast(context, '请选择分类');
       return;
     }
     if (_locationId == null) {
+      Haptics.warning();
       showToast(context, '请选择存放位置');
       return;
     }
     final qty = double.tryParse(_qty.text) ?? 0;
     if (!_editing && qty <= 0) {
+      Haptics.warning();
       showToast(context, '数量需要大于 0');
       return;
     }
@@ -240,7 +244,10 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         oldImageName: _pickedImage,
       );
       if (result is Success<void>) {
-        if (mounted) showToast(context, '已保存');
+        if (mounted) {
+          Haptics.success();
+          showToast(context, '已保存');
+        }
         if (mounted) context.pop();
       } else if (result is Failure<void> && mounted) {
         showToast(context, result.message);
@@ -280,7 +287,10 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         .setSetting(SettingKeys.draft, '');
 
     if (result is Success<Item>) {
-      if (mounted) showToast(context, '已入库 🧾');
+      if (mounted) {
+        Haptics.success();
+        showToast(context, '已入库 🧾');
+      }
       if (continueNext) {
         _resetForNext();
       } else if (mounted) {
@@ -307,6 +317,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
   /// 同名检查（§4.6）：挂到已有物品作为新批次，或确认为新物品。
   Future<String?> _askSameName(List<Item> same) async {
     final scheme = Theme.of(context).colorScheme;
+    FocusManager.instance.primaryFocus?.unfocus();
     final action = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -470,6 +481,8 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                                     Expanded(
                                       child: OutlinedButton(
                                         onPressed: () async {
+                                          FocusManager.instance.primaryFocus
+                                              ?.unfocus();
                                           final d = await showDatePicker(
                                             context: context,
                                             initialDate: _expiry ??
@@ -539,6 +552,8 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                                       Expanded(
                                         child: OutlinedButton(
                                           onPressed: () async {
+                                            FocusManager.instance.primaryFocus
+                                                ?.unfocus();
                                             final d = await showDatePicker(
                                               context: context,
                                               initialDate: DateTime.now(),
@@ -670,6 +685,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
   Future<void> _pickImage() async {
     if (_pickingImage) return;
     if (mounted) setState(() => _pickingImage = true);
+    FocusManager.instance.primaryFocus?.unfocus();
     try {
       final source = await showAppSheet<ImageSource>(
         context,

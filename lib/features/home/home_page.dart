@@ -8,6 +8,7 @@ import '../../providers/actions.dart';
 import '../../providers/inventory_providers.dart';
 import '../../providers/settings_provider.dart';
 import '../../widgets/common.dart';
+import '../../widgets/shell_scaffold.dart';
 import 'home_widgets.dart';
 
 /// 首页仪表盘（requirement.md §5.2，原型 home.html）。
@@ -27,8 +28,12 @@ class HomePage extends ConsumerWidget {
       body: SafeArea(
         bottom: false,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-              AppTheme.pagePadding, 12, AppTheme.pagePadding, 120),
+          controller: ShellScaffold.tabScrollControllers[0],
+          padding: EdgeInsets.fromLTRB(
+              AppTheme.pagePadding,
+              12,
+              AppTheme.pagePadding,
+              104 + MediaQuery.viewPaddingOf(context).bottom),
           children: [
             _GreetHeader(settings: settings, now: now),
             const SizedBox(height: 18),
@@ -37,7 +42,7 @@ class HomePage extends ConsumerWidget {
                 Expanded(
                   child: StatCard(
                     label: '在库',
-                    value: '${stats.inStock}',
+                    value: Fmt.count(stats.inStock),
                     suffix: '件',
                     onTap: () => context.go('/library'),
                   ),
@@ -46,7 +51,7 @@ class HomePage extends ConsumerWidget {
                 Expanded(
                   child: StatCard(
                     label: '⚠️临期',
-                    value: '${stats.expiring}',
+                    value: Fmt.count(stats.expiring),
                     suffix: '件',
                     alert: stats.expiring > 0,
                     onTap: () => context.push('/expiring'),
@@ -56,7 +61,7 @@ class HomePage extends ConsumerWidget {
                 Expanded(
                   child: StatCard(
                     label: '今日消耗',
-                    value: '${stats.todayConsume}',
+                    value: Fmt.count(stats.todayConsume),
                     suffix: '件',
                     onTap: () => context.go('/consume'),
                   ),
@@ -73,14 +78,23 @@ class HomePage extends ConsumerWidget {
             if (expiring.isEmpty)
               _emptyExpiling(scheme, c)
             else
-              SizedBox(
-                height: 132,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: expiring.length.clamp(0, 10),
-                  separatorBuilder: (_, __) => const SizedBox(width: 10),
-                  itemBuilder: (context, i) =>
-                      ExpiringCard(entry: expiring[i], now: now),
+              // 抵消页面 20px 水平约束：卡片触达屏幕物理边缘并自带内容边距
+              UnconstrainedBox(
+                clipBehavior: Clip.none,
+                child: SizedBox(
+                  width: MediaQuery.sizeOf(context).width,
+                  height: 132,
+                  child: HorizontalEdgeFade(
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: AppTheme.pagePadding),
+                      itemCount: expiring.length.clamp(0, 10),
+                      separatorBuilder: (_, __) => const SizedBox(width: 10),
+                      itemBuilder: (context, i) =>
+                          ExpiringCard(entry: expiring[i], now: now),
+                    ),
+                  ),
                 ),
               ),
             const SizedBox(height: 24),

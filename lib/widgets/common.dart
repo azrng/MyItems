@@ -1,6 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
+import '../core/utils/haptics.dart';
+
+/// 系统「减弱动态效果」开启时返回 true（design-system animation.reduced_motion）。
+/// 所有自定义动效在 true 时必须直接呈现终值。
+bool disableAnimationsOf(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context);
 
 /// 区块标题：eyebrow 小标签 + 主标题 + 右侧动作（component_patterns.app_bar_tabs / 首页区块）。
 class SectionHeader extends StatelessWidget {
@@ -70,7 +76,7 @@ class EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = Theme.of(context).extension<AppColors>()!;
+    final scheme = Theme.of(context).colorScheme;
     // SingleChildScrollView 兜底：键盘弹出等空间不足时滚动而不是溢出
     return Center(
       child: SingleChildScrollView(
@@ -78,8 +84,18 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(emoji, style: const TextStyle(fontSize: 44)),
-            const SizedBox(height: 12),
+            // 空态圆托（component_patterns.state_components.empty：56px accent-soft 圆底）
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer,
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: Text(emoji, style: const TextStyle(fontSize: 26)),
+            ),
+            const SizedBox(height: 14),
             Text(title,
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
@@ -88,7 +104,9 @@ class EmptyState extends StatelessWidget {
               Text(subtitle!,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                      fontSize: 12.5, color: c.inkFaint, fontWeight: FontWeight.w600)),
+                      fontSize: 12.5,
+                      color: scheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600)),
             ],
             if (actionLabel != null) ...[
               const SizedBox(height: 18),
@@ -224,7 +242,11 @@ class StatCard extends StatelessWidget {
                   style: TextStyle(
                       fontSize: isText ? 14 : 26,
                       fontWeight: FontWeight.w700,
-                      color: alert ? scheme.onPrimaryContainer : scheme.onSurface)),
+                      fontFeatures: isText
+                          ? null
+                          : const [FontFeature.tabularFigures()],
+                      color:
+                          alert ? scheme.onPrimaryContainer : scheme.onSurface)),
               if (suffix != null)
                 Text(' ${suffix!}',
                     style: TextStyle(
@@ -281,9 +303,44 @@ class SwitchRow extends StatelessWidget {
               ],
             ),
           ),
-          Switch(value: value, onChanged: onChanged, activeTrackColor: c.olive),
+          Switch(
+            value: value,
+            onChanged: (v) {
+              Haptics.light();
+              onChanged(v);
+            },
+            activeTrackColor: c.olive,
+          ),
         ],
       ),
+    );
+  }
+}
+
+/// 横向列表末端羽化：暗示"右边还有内容可滑"（惯例对齐原型 chips 渐隐）。
+/// 纯 alpha 遮罩，浅深两套主题通用；内容可滚超出一屏时才有视觉意义。
+class HorizontalEdgeFade extends StatelessWidget {
+  final Widget child;
+
+  const HorizontalEdgeFade({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return ShaderMask(
+      shaderCallback: (Rect bounds) {
+        return const LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [
+            Color(0xFFFFFFFF),
+            Color(0xFFFFFFFF),
+            Color(0x00FFFFFF),
+          ],
+          stops: [0.0, 0.88, 1.0],
+        ).createShader(bounds);
+      },
+      blendMode: BlendMode.dstIn,
+      child: child,
     );
   }
 }

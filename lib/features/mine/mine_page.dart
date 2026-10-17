@@ -10,6 +10,7 @@ import '../../providers/inventory_providers.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/core_providers.dart';
 import '../../widgets/common.dart';
+import '../../widgets/shell_scaffold.dart';
 import '../../widgets/app_feedback.dart';
 import 'mine_widgets.dart';
 
@@ -33,8 +34,12 @@ class MinePage extends ConsumerWidget {
       body: SafeArea(
         bottom: false,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-              AppTheme.pagePadding, 12, AppTheme.pagePadding, 120),
+          controller: ShellScaffold.tabScrollControllers[3],
+          padding: EdgeInsets.fromLTRB(
+              AppTheme.pagePadding,
+              12,
+              AppTheme.pagePadding,
+              104 + MediaQuery.viewPaddingOf(context).bottom),
           children: [
             HeroCard(
               nickname: settings.nickname,

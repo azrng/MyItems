@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide Batch, Column;
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/constants/app_constants.dart';
 import '../core/utils/formatters.dart';
+import '../core/utils/haptics.dart';
 import '../core/utils/result.dart';
 import '../data/database/app_database.dart';
 import '../data/services/inventory_service.dart';
@@ -36,7 +36,7 @@ class InventoryActions {
       {bool haptic = true}) async {
     final result = await action;
     if (result is Success<T>) {
-      if (haptic) HapticFeedback.lightImpact();
+      if (haptic) Haptics.success();
       _onDataChanged();
     }
     return result;
@@ -75,6 +75,22 @@ class InventoryActions {
     final referenced =
         batches.map((b) => b.imagePath).whereType<String>().toSet();
     await _ref.read(imageServiceProvider).removeOrphans(referenced);
+  }
+
+  /// 时区/时钟变化时重挂每日摘要（timezone-change 惯例）。
+  /// App 冷启（notification init 后）与 resume 都会走这里。
+  Future<void> handleClockShiftIfNeeded() {
+    final notifications = _ref.read(notificationServiceProvider);
+    return notifications.handleClockShift(
+      reschedule: () async => _rescheduleNotifications(),
+      readWriteSettings:
+          (Map<String, String> Function(Map<String, String>) fn) async {
+        final repo = _ref.read(inventoryRepositoryProvider);
+        final next = fn(await repo.getAllSettings());
+        await repo.setSettings(next);
+        return next;
+      },
+    );
   }
 
   void _rescheduleNotifications() {

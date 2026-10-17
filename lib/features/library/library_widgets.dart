@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/expiry_helper.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/result.dart';
+import '../../widgets/common.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/actions.dart';
 import '../../providers/inventory_providers.dart';
@@ -143,8 +144,8 @@ class ItemCard extends ConsumerWidget {
                   _StepBtn(
                     icon: Icons.add_rounded,
                     accent: true,
-                    onTap: () =>
-                        showQuickIntakeSheet(context, item: v.item, primary: v.primaryBatch),
+                    onTap: () => showQuickIntakeSheet(context,
+                        item: v.item, primary: v.primaryBatch),
                   ),
                 ],
               )
@@ -233,49 +234,60 @@ class CategoryChips extends ConsumerWidget {
     final views = ref.watch(activeViewsProvider);
     final selected = ref.watch(selectedCategoryProvider);
     final all = [null, ...categories.map((e) => e.id)];
-    return SizedBox(
-      height: 36,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: AppTheme.pagePadding),
-        itemCount: all.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (context, i) {
-          final id = all[i];
-          final cat =
-              id == null ? null : categories.firstWhere((c) => c.id == id);
-          final count = id == null
-              ? views.length
-              : views.where((v) => v.item.categoryId == id).length;
-          final isSel = selected == id;
-          final scheme = Theme.of(context).colorScheme;
-          return InkWell(
-            onTap: () => ref.read(selectedCategoryProvider.notifier).state = id,
-            borderRadius: BorderRadius.circular(999),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: isSel ? scheme.onSurface : scheme.surfaceContainerLowest,
+    // 分类 chips（UnconstrainedBox 抵消父级 20px 水平约束，触达屏幕边缘）
+    return UnconstrainedBox(
+      clipBehavior: Clip.none,
+      child: SizedBox(
+        width: MediaQuery.sizeOf(context).width,
+        height: 36,
+        child: HorizontalEdgeFade(
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding:
+                const EdgeInsets.symmetric(horizontal: AppTheme.pagePadding),
+            itemCount: all.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (context, i) {
+              final id = all[i];
+              final cat =
+                  id == null ? null : categories.firstWhere((c) => c.id == id);
+              final count = id == null
+                  ? views.length
+                  : views.where((v) => v.item.categoryId == id).length;
+              final isSel = selected == id;
+              final scheme = Theme.of(context).colorScheme;
+              return InkWell(
+                onTap: () =>
+                    ref.read(selectedCategoryProvider.notifier).state = id,
                 borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                    color: isSel ? scheme.onSurface : scheme.outline),
-              ),
-              child: Text(
-                id == null
-                    ? '全部 $count'
-                    : '${cat?.icon ?? ''}${cat?.name ?? ''} $count',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: isSel
-                      ? scheme.surfaceContainerLowest
-                      : scheme.onSurfaceVariant,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: isSel
+                        ? scheme.onSurface
+                        : scheme.surfaceContainerLowest,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                        color: isSel ? scheme.onSurface : scheme.outline),
+                  ),
+                  child: Text(
+                    id == null
+                        ? '全部 $count'
+                        : '${cat?.icon ?? ''}${cat?.name ?? ''} $count',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: isSel
+                          ? scheme.surfaceContainerLowest
+                          : scheme.onSurfaceVariant,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          );
-        },
+              );
+            },
+          ),
+        ),
       ),
     );
   }
@@ -432,10 +444,8 @@ Future<Category?> pickCategorySheet(
 
 /// 「＋」快捷再入库面板：预填上次规格，确认后新建批次（§4.3 / §4.6）。
 /// [primary] 为该物品上次主批次，可为 null（无在库批次时按默认值预填）。
-Future<void> showQuickIntakeSheet(
-    BuildContext context,
-    {required Item item,
-    Batch? primary}) async {
+Future<void> showQuickIntakeSheet(BuildContext context,
+    {required Item item, Batch? primary}) async {
   final qtyCtrl =
       TextEditingController(text: Fmt.quantity(primary?.initialQuantity ?? 1));
   DateTime? expiry = primary?.expiryDate;
@@ -480,18 +490,18 @@ Future<void> showQuickIntakeSheet(
                     onPressed: () async {
                       final d = await showDatePicker(
                         context: context,
-                        initialDate:
-                            expiry ?? DateTime.now().add(const Duration(days: 7)),
+                        initialDate: expiry ??
+                            DateTime.now().add(const Duration(days: 7)),
                         firstDate:
                             DateTime.now().subtract(const Duration(days: 1)),
-                        lastDate: DateTime.now().add(const Duration(days: 3650)),
+                        lastDate:
+                            DateTime.now().add(const Duration(days: 3650)),
                       );
                       // 必须 setState 刷新按钮文案，否则选完仍显示旧占位
                       if (d != null) setExpiry(() => expiry = d);
                     },
-                    child: Text(expiry == null
-                        ? '沿用上次（可改）'
-                        : Fmt.date(expiry!)),
+                    child:
+                        Text(expiry == null ? '沿用上次（可改）' : Fmt.date(expiry!)),
                   ),
                 ],
               ),
@@ -518,7 +528,8 @@ Future<void> showQuickIntakeSheet(
                       icon: item.icon,
                       isConsumable: item.isConsumable,
                       reminderEnabled: item.reminderEnabled,
-                      locationId: (primary?.locationId ?? item.lastLocationId ?? ''),
+                      locationId:
+                          (primary?.locationId ?? item.lastLocationId ?? ''),
                       quantity: double.parse(qtyCtrl.text),
                       unit: unit,
                       expiryDate: expiry,
@@ -532,8 +543,7 @@ Future<void> showQuickIntakeSheet(
                     } else {
                       // 失败保留弹层供修改重试，并明确报错而非静默
                       setBtn(() => saving = false);
-                      showToastOn(
-                          messenger, result.errorMessage ?? '入库失败，请重试');
+                      showToastOn(messenger, result.errorMessage ?? '入库失败，请重试');
                     }
                   },
             child: saving

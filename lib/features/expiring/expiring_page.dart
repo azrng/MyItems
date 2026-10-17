@@ -21,6 +21,25 @@ class ExpiringPage extends ConsumerStatefulWidget {
 class _ExpiringPageState extends ConsumerState<ExpiringPage> {
   String _chip = '全部';
 
+  /// 分组 chips 的可见性 key：选中后滚到视口中央（tab-visibility 惯例）。
+  final Map<String, GlobalKey> _chipKeys = {
+    for (final chip in ExpireGroups.all) chip: GlobalKey(),
+  };
+
+  void _selectChip(String chip) {
+    setState(() => _chip = chip);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final keyContext = _chipKeys[chip]?.currentContext;
+      if (keyContext == null) return;
+      Scrollable.ensureVisible(
+        keyContext,
+        alignment: 0.5,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeInOut,
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -82,20 +101,27 @@ class _ExpiringPageState extends ConsumerState<ExpiringPage> {
               ],
             ),
           ),
-          // 分组 chips
-          SizedBox(
-            height: 36,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding:
-                  const EdgeInsets.symmetric(horizontal: AppTheme.pagePadding),
-              children: [
-                for (final chip in ExpireGroups.all)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: _chipBtn(context, chip, scheme),
-                  ),
-              ],
+          // 分组 chips（UnconstrainedBox 抵消页面 20px 水平约束，触达屏幕边缘）
+          UnconstrainedBox(
+            clipBehavior: Clip.none,
+            child: SizedBox(
+              width: MediaQuery.sizeOf(context).width,
+              height: 36,
+              child: HorizontalEdgeFade(
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: AppTheme.pagePadding),
+                  children: [
+                    for (final chip in ExpireGroups.all)
+                      Padding(
+                        key: _chipKeys[chip],
+                        padding: const EdgeInsets.only(right: 8),
+                        child: _chipBtn(context, chip, scheme),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
           Expanded(
@@ -118,7 +144,7 @@ class _ExpiringPageState extends ConsumerState<ExpiringPage> {
   Widget _chipBtn(BuildContext context, String chip, ColorScheme scheme) {
     final selected = _chip == chip;
     return InkWell(
-      onTap: () => setState(() => _chip = chip),
+      onTap: () => _selectChip(chip),
       borderRadius: BorderRadius.circular(999),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
