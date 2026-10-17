@@ -35,6 +35,9 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          # 锁定与本机一致的版本：stable 漂移会让 analyze 规则变严导致打包中断
+          # （2026-06 起的三次失败均为 analyze，本地 3.41.9 全绿）
+          flutter-version: 3.41.9
           channel: stable
           cache: true
 
