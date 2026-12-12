@@ -10,6 +10,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -31,9 +32,51 @@ class MainActivity : FlutterActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingBackup: PendingBackup? = null
     private var pendingBackupResult: MethodChannel.Result? = null
+    private var reminderChannel: MethodChannel? = null
+    private var reminderTapPending = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        reminderChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "my_items/reminders")
+        reminderChannel?.setMethodCallHandler { call, result ->
+                val reminders = AndroidReminders(this)
+                try {
+                    when (call.method) {
+                        "takeTap" -> {
+                            val coldTap = intent?.action == AndroidReminders.OPEN_EXPIRING
+                            if (coldTap) intent?.action = null
+                            result.success(coldTap || reminderTapPending)
+                            reminderTapPending = false
+                        }
+                        "status" -> result.success(mapOf(
+                            "notifications" to reminders.canNotify,
+                            "exact" to reminders.canScheduleExact
+                        ))
+                        "replace" -> {
+                            reminders.replace(call.arguments as String)
+                            result.success(null)
+                        }
+                        "clear" -> {
+                            reminders.clear()
+                            result.success(null)
+                        }
+                        "notificationSettings" -> {
+                            startActivity(reminders.notificationSettings())
+                            result.success(null)
+                        }
+                        "exactSettings" -> {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !reminders.canScheduleExact) {
+                                startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                    Uri.fromParts("package", packageName, null)))
+                            }
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (error: Exception) {
+                    result.error("REMINDER_FAILED", error.message, null)
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -69,6 +112,14 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == AndroidReminders.OPEN_EXPIRING) {
+            reminderTapPending = true
+            reminderChannel?.invokeMethod("tap", null)
+        }
     }
 
     private fun saveBackupWithPermission(
@@ -141,6 +192,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        reminderChannel?.setMethodCallHandler(null)
+        reminderChannel = null
         pendingBackupResult?.error("ACTIVITY_DESTROYED", "Activity destroyed before backup export completed", null)
         pendingBackup = null
         pendingBackupResult = null

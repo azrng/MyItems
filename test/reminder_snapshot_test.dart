@@ -18,12 +18,20 @@ class _Reminders extends Fake implements NotificationService {
 
   @override
   Future<void> rescheduleSummaries({
-    required DateTime now,
     required int hour,
     required int minute,
-    required SummaryContent Function(DateTime) build,
+    required List<Item> items,
+    required List<Batch> batches,
+    required List<InventoryLog> recentLogs,
+    required int warningDays,
   }) async {
-    final message = build(DateTime(2026, 8, 26, hour, minute));
+    final message = buildSummaryContent(
+      forDay: DateTime(2026, 8, 26, hour, minute),
+      items: items,
+      batches: batches,
+      recentLogs: recentLogs,
+      warningDays: warningDays,
+    );
     entered?.complete();
     await pause?.future;
     delivered.add(message.body);

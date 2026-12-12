@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../data/services/notification_service.dart';
 import '../../providers/actions.dart';
 import '../../providers/inventory_providers.dart';
 import '../../providers/settings_provider.dart';
@@ -304,6 +305,8 @@ Future<void> showReminderSheet(BuildContext context) async {
   // 时间用局部变量渲染：provider 快照不会随选择器回调刷新，直接读会永远显示旧值
   int hour = s.summaryHour;
   int minute = s.summaryMinute;
+  bool saving = false;
+  final notifications = container.read(notificationServiceProvider);
 
   await showAppSheet(
     context,
@@ -312,129 +315,151 @@ Future<void> showReminderSheet(BuildContext context) async {
         final scheme = Theme.of(context).colorScheme;
         return AppBottomSheet(
           title: '提醒设置',
-          body: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SwitchRow(
-                title: '每日摘要提醒',
-                subtitle: '每天一条聚合通知，汇总临期与已过期',
-                value: enabled,
-                onChanged: (v) => setState(() => enabled = v),
-              ),
-              const SizedBox(height: 10),
-              InkWell(
-                onTap: enabled
-                    ? () async {
-                        final t = await showTimePicker(
-                          context: context,
-                          initialTime: TimeOfDay(hour: hour, minute: minute),
-                        );
-                        if (t != null) {
-                          // 只更新本地渲染，点「保存」才持久化（与其他设置项语义一致）
-                          setState(() {
-                            hour = t.hour;
-                            minute = t.minute;
-                          });
+          body: AbsorbPointer(
+            absorbing: saving,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchRow(
+                  title: '每日摘要提醒',
+                  subtitle: '每天一条聚合通知，汇总临期与已过期',
+                  value: enabled,
+                  onChanged: (v) => setState(() => enabled = v),
+                ),
+                if (enabled) _ReminderPermissions(service: notifications),
+                const SizedBox(height: 10),
+                InkWell(
+                  onTap: enabled && !saving
+                      ? () async {
+                          final t = await showTimePicker(
+                            context: context,
+                            initialTime: TimeOfDay(hour: hour, minute: minute),
+                          );
+                          if (t != null) {
+                            // 只更新本地渲染，点「保存」才持久化（与其他设置项语义一致）
+                            setState(() {
+                              hour = t.hour;
+                              minute = t.minute;
+                            });
+                          }
                         }
-                      }
-                    : null,
-                child: AbsorbPointer(
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainerLowest,
-                      borderRadius: BorderRadius.circular(15),
-                      border: Border.all(color: scheme.outlineVariant),
-                    ),
-                    child: Row(
-                      children: [
-                        const Text('提醒时间',
+                      : null,
+                  child: AbsorbPointer(
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerLowest,
+                        borderRadius: BorderRadius.circular(15),
+                        border: Border.all(color: scheme.outlineVariant),
+                      ),
+                      child: Row(
+                        children: [
+                          const Text('提醒时间',
+                              style: TextStyle(
+                                  fontSize: 14, fontWeight: FontWeight.w800)),
+                          const Spacer(),
+                          Text(
+                            Fmt.clock(hour, minute),
                             style: TextStyle(
-                                fontSize: 14, fontWeight: FontWeight.w800)),
-                        const Spacer(),
-                        Text(
-                          Fmt.clock(hour, minute),
-                          style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w900,
-                              color: scheme.onPrimaryContainer),
-                        ),
-                      ],
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                                color: scheme.onPrimaryContainer),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              const Text('临期预警天数',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  for (final d in ThresholdChoices.expiryWarningDays) ...[
-                    Expanded(
-                      child: _choice(
-                        context,
-                        '$d 天',
-                        selected: warningDays == d,
-                        onTap: () => setState(() => warningDays = d),
+                const SizedBox(height: 16),
+                const Text('临期预警天数',
+                    style:
+                        TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    for (final d in ThresholdChoices.expiryWarningDays) ...[
+                      Expanded(
+                        child: _choice(
+                          context,
+                          '$d 天',
+                          selected: warningDays == d,
+                          onTap: () => setState(() => warningDays = d),
+                        ),
                       ),
-                    ),
-                    if (d != ThresholdChoices.expiryWarningDays.last)
-                      const SizedBox(width: 8),
+                      if (d != ThresholdChoices.expiryWarningDays.last)
+                        const SizedBox(width: 8),
+                    ],
                   ],
-                ],
-              ),
-              const SizedBox(height: 16),
-              const Text('低余量阈值',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  for (final p in ThresholdChoices.lowRemainingPercent) ...[
-                    Expanded(
-                      child: _choice(
-                        context,
-                        '$p%',
-                        selected: lowPercent == p,
-                        onTap: () => setState(() => lowPercent = p),
+                ),
+                const SizedBox(height: 16),
+                const Text('低余量阈值',
+                    style:
+                        TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    for (final p in ThresholdChoices.lowRemainingPercent) ...[
+                      Expanded(
+                        child: _choice(
+                          context,
+                          '$p%',
+                          selected: lowPercent == p,
+                          onTap: () => setState(() => lowPercent = p),
+                        ),
                       ),
-                    ),
-                    if (p != ThresholdChoices.lowRemainingPercent.last)
-                      const SizedBox(width: 8),
+                      if (p != ThresholdChoices.lowRemainingPercent.last)
+                        const SizedBox(width: 8),
+                    ],
                   ],
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
           actions: [
             FilledButton(
-              onPressed: () async {
-                final notifier = container.read(settingsProvider.notifier);
-                if (enabled &&
-                    !container.read(settingsProvider).dailySummaryEnabled) {
-                  // 用户主动开启：此时申请通知权限（§4.9）
-                  await container
-                      .read(notificationServiceProvider)
-                      .requestPermission();
-                }
-                await notifier.setSummary(
-                    enabled: enabled, hour: hour, minute: minute);
-                await notifier.setWarningDays(warningDays);
-                await notifier.setLowRemaining(lowPercent);
-                // 设置变更立即重挂摘要闹钟（否则新时间要等下次冷启动才生效）
-                await container
-                    .read(inventoryActionsProvider)
-                    .rescheduleReminderSummaries();
-                await container
-                    .read(inventoryActionsProvider)
-                    .runAutoBackupNow();
-                if (context.mounted) {
-                  showToast(context, '提醒设置已保存，立即生效');
-                  Navigator.pop(context);
-                }
-              },
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setState(() => saving = true);
+                      try {
+                        final notifier =
+                            container.read(settingsProvider.notifier);
+                        var status =
+                            enabled ? await notifications.getStatus() : null;
+                        if (status?.notifications == false) {
+                          await notifications.requestPermission();
+                          status = await notifications.getStatus();
+                        }
+                        await notifier.setSummary(
+                            enabled: enabled, hour: hour, minute: minute);
+                        await notifier.setWarningDays(warningDays);
+                        await notifier.setLowRemaining(lowPercent);
+                        // 设置变更立即重挂摘要闹钟（否则新时间要等下次冷启动才生效）
+                        final scheduled = await container
+                            .read(inventoryActionsProvider)
+                            .rescheduleReminderSummaries();
+                        await container
+                            .read(inventoryActionsProvider)
+                            .runAutoBackupNow();
+                        if (!context.mounted) return;
+                        final message = switch ((scheduled, status)) {
+                          (false, _) => '设置已保存，提醒排程失败',
+                          (_, (notifications: false, exact: _)) =>
+                            '设置已保存，系统通知未开启',
+                          (_, (notifications: true, exact: false)) =>
+                            '设置已保存，系统可能延后投递',
+                          _ => '提醒设置已保存',
+                        };
+                        showToast(context, message);
+                        Navigator.pop(context);
+                      } catch (_) {
+                        if (context.mounted) showToast(context, '提醒设置保存失败');
+                      } finally {
+                        if (context.mounted) setState(() => saving = false);
+                      }
+                    },
               child: const Text('保存'),
             ),
           ],
@@ -442,6 +467,79 @@ Future<void> showReminderSheet(BuildContext context) async {
       },
     ),
   );
+}
+
+class _ReminderPermissions extends StatefulWidget {
+  const _ReminderPermissions({required this.service});
+
+  final NotificationService service;
+
+  @override
+  State<_ReminderPermissions> createState() => _ReminderPermissionsState();
+}
+
+class _ReminderPermissionsState extends State<_ReminderPermissions> {
+  ReminderStatus? _status;
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _refresh);
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final status = await widget.service.getStatus();
+    if (mounted) setState(() => _status = status);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = _status;
+    if (status == null) return const SizedBox.shrink();
+    if (status.notifications && status.exact) {
+      return Text('系统通知和准点提醒均已开启',
+          style: Theme.of(context).textTheme.bodySmall);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (!status.notifications)
+          _permissionRow(
+              '系统通知未开启', '通知设置', widget.service.openNotificationSettings),
+        if (!status.exact)
+          _permissionRow(
+              '系统可能延后投递', '开启准点提醒', widget.service.openExactSettings),
+      ],
+    );
+  }
+
+  Widget _permissionRow(
+      String status, String action, Future<void> Function() open) {
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(status, style: Theme.of(context).textTheme.bodySmall),
+        TextButton(
+          onPressed: () async {
+            try {
+              await open();
+            } catch (_) {
+              if (mounted) showToast(context, '无法打开系统设置');
+            }
+          },
+          child: Text(action),
+        ),
+      ],
+    );
+  }
 }
 
 Widget _choice(BuildContext context, String text,

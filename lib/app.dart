@@ -19,13 +19,12 @@ class WarmPantryApp extends ConsumerStatefulWidget {
 }
 
 class _WarmPantryAppState extends ConsumerState<WarmPantryApp> {
-  late final AppLifecycleListener _lifecycle = AppLifecycleListener(
-    onResume: _onResume,
-  );
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _onResume);
     // 首帧后初始化平台服务与启动钩子，避免阻塞启动
     WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrap());
   }
@@ -38,11 +37,18 @@ class _WarmPantryAppState extends ConsumerState<WarmPantryApp> {
   Future<void> _bootstrap() async {
     final router = ref.read(appRouterProvider);
     await ref.read(notificationServiceProvider).init(
-          onNotificationTap: (String payload) {
-            if (payload.isNotEmpty) router.push(payload);
-          },
-        );
-    await ref.read(inventoryActionsProvider).onAppStart();
+      onNotificationTap: (String payload) {
+        if (mounted &&
+            payload.isNotEmpty &&
+            router.routeInformationProvider.value.uri.path != payload) {
+          router.push(payload);
+        }
+      },
+    );
+    if (!mounted) return;
+    final actions = ref.read(inventoryActionsProvider);
+    await actions.handleClockShiftIfNeeded();
+    await actions.onAppStart();
     await _maybeShowChangelog();
   }
 

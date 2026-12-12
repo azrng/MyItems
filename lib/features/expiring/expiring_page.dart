@@ -49,6 +49,9 @@ class _ExpiringPageState extends ConsumerState<ExpiringPage> {
     final all = ref.watch(expiringEntriesProvider);
     final now = DateTime.now();
     final entries = all.where((e) => e.matches(_chip, warningDays)).toList();
+    final priorityCount =
+        entries.where((e) => e.days <= warningDays || e.openOverdue).length;
+    final hasPriority = priorityCount > 0;
 
     return SubPage(
       title: '临期预警',
@@ -60,15 +63,15 @@ class _ExpiringPageState extends ConsumerState<ExpiringPage> {
                 AppTheme.pagePadding, 8, AppTheme.pagePadding, 10),
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: all.isEmpty
-                  ? scheme.surfaceContainerLowest
-                  : scheme.primaryContainer,
+              color: hasPriority
+                  ? scheme.primaryContainer
+                  : scheme.surfaceContainerLowest,
               borderRadius: BorderRadius.circular(22),
               border: Border.all(color: scheme.outlineVariant),
             ),
             child: Row(
               children: [
-                Text(all.isEmpty ? '🌿' : '⚠️',
+                Text(hasPriority ? '⚠️' : '🌿',
                     style: const TextStyle(fontSize: 22)),
                 const SizedBox(width: 10),
                 Expanded(
@@ -76,24 +79,24 @@ class _ExpiringPageState extends ConsumerState<ExpiringPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        all.isEmpty
-                            ? '没有需要优先处理的临期件'
-                            : '${all.length} 件物品需要优先处理',
+                        hasPriority
+                            ? '$priorityCount 件物品需要优先处理'
+                            : '没有需要优先处理的临期件',
                         style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w900,
-                            color: all.isEmpty
-                                ? scheme.onSurface
-                                : scheme.onPrimaryContainer),
+                            color: hasPriority
+                                ? scheme.onPrimaryContainer
+                                : scheme.onSurface),
                       ),
                       Text(
                         '到期前 ≤$warningDays 天预警；开封类按建议限期计算',
                         style: TextStyle(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w600,
-                            color: all.isEmpty
-                                ? c.inkFaint
-                                : scheme.onPrimaryContainer),
+                            color: hasPriority
+                                ? scheme.onPrimaryContainer
+                                : c.inkFaint),
                       ),
                     ],
                   ),
@@ -106,7 +109,7 @@ class _ExpiringPageState extends ConsumerState<ExpiringPage> {
             clipBehavior: Clip.none,
             child: SizedBox(
               width: MediaQuery.sizeOf(context).width,
-              height: 36,
+              height: 48,
               child: HorizontalEdgeFade(
                 child: ListView(
                   scrollDirection: Axis.horizontal,

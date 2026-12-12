@@ -6,7 +6,11 @@ import 'package:warmpantry/data/database/app_database.dart';
 import 'package:warmpantry/data/services/notification_service.dart';
 import 'package:warmpantry/providers/settings_provider.dart';
 
-Item mkItem({String id = 'i1', String name = '酸奶', bool archived = false, bool reminder = true}) {
+Item mkItem(
+    {String id = 'i1',
+    String name = '酸奶',
+    bool archived = false,
+    bool reminder = true}) {
   return Item(
     id: id,
     name: name,
@@ -86,8 +90,11 @@ void main() {
         mkBatch(itemId: 'c', expiryDate: DateTime(2026, 8, 28)),
         mkBatch(itemId: 'd', expiryDate: now),
         mkBatch(itemId: 'e', expiryDate: now),
-        mkBatch(itemId: 'c', expiryDate: DateTime(2026, 9, 5),
-            openedAt: DateTime(2026, 8, 23), shelfDays: 2),
+        mkBatch(
+            itemId: 'c',
+            expiryDate: DateTime(2026, 9, 5),
+            openedAt: DateTime(2026, 8, 23),
+            shelfDays: 2),
         mkBatch(itemId: 'd', expiryDate: DateTime(2026, 8, 20), remaining: 0),
       ],
       recentLogs: const [],
@@ -161,6 +168,78 @@ void main() {
     expect(c.title, contains('本周小结'));
     expect(c.body, contains('本周消耗 1 件'));
     expect(c.body, contains('归档 0 件'));
+  });
+
+  test('周日早上仍汇总当天到期的物品', () {
+    final sunday = DateTime(2026, 8, 30, 8, 30);
+    final c = buildSummaryContent(
+      forDay: sunday,
+      items: [mkItem()],
+      batches: [mkBatch(itemId: 'i1', expiryDate: sunday)],
+      recentLogs: const [],
+      warningDays: 3,
+    );
+    expect(c.title, contains('1 件今天就到期'));
+  });
+
+  test('摘要数据包含数月后到期的提醒，且内容随日历变化', () {
+    final expiry = DateTime(2027, 1, 10);
+    final plan = buildReminderPlan(
+      hour: 8,
+      minute: 30,
+      items: [mkItem()],
+      batches: [mkBatch(itemId: 'i1', expiryDate: expiry)],
+      recentLogs: const [],
+      warningDays: 3,
+    );
+    final daily = plan['daily']! as List<List<Object>>;
+    final day = DateTime.utc(2027, 1, 10).millisecondsSinceEpoch ~/
+        Duration.millisecondsPerDay;
+    expect(daily.lastWhere((entry) => (entry.first as int) <= day - 4)[2],
+        contains('临期 0 件'));
+    expect(daily.lastWhere((entry) => (entry.first as int) <= day - 3)[2],
+        contains('临期 1 件'));
+    expect(daily.lastWhere((entry) => (entry.first as int) <= day - 1)[1],
+        contains('1 件明天到期'));
+    expect(daily.lastWhere((entry) => (entry.first as int) <= day)[1],
+        contains('1 件今天就到期'));
+    expect(daily.last[2], contains('已过期 1 件'));
+    expect(plan['weekly'], isEmpty);
+  });
+
+  test('周报数据保留流水绝对时间与已用完批次的效期', () {
+    final logTime = DateTime.parse('2026-08-30T21:15:00+09:00');
+    final expiry = DateTime.parse('2026-09-03T00:00:00+09:00');
+    final batch = mkBatch(itemId: 'i1', remaining: 0, expiryDate: expiry);
+    final plan = buildReminderPlan(
+      hour: 8,
+      minute: 30,
+      items: [mkItem()],
+      batches: [batch],
+      recentLogs: [
+        InventoryLog(
+          id: 'tokyo-log',
+          itemId: 'i1',
+          batchId: batch.id,
+          type: LogTypes.consume,
+          quantity: 1,
+          unit: '盒',
+          locationText: null,
+          source: LogSources.manual,
+          note: null,
+          createdAt: logTime,
+        ),
+      ],
+      warningDays: 3,
+    );
+    expect(plan['weekly'], [
+      [
+        logTime.millisecondsSinceEpoch,
+        true,
+        batch.id,
+        expiry.millisecondsSinceEpoch
+      ],
+    ]);
   });
 
   test('settingsFromMap：KV → 类型化设置', () {

@@ -14,7 +14,6 @@ import '../data/database/app_database.dart';
 import '../data/repositories/inventory_repository.dart';
 import '../data/services/inventory_service.dart';
 import '../data/services/backup_service.dart';
-import '../data/services/notification_service.dart';
 import '../data/services/sync_service.dart';
 import '../data/services/webdav_client.dart';
 import 'core_providers.dart';
@@ -132,7 +131,7 @@ class InventoryActions {
   }
 
   /// 将挂钟与取消顺序执行，避免较早的挂钟覆盖之后的库存或开关变更。
-  Future<void> rescheduleReminderSummaries() {
+  Future<bool> rescheduleReminderSummaries() {
     final s = _ref.read(settingsProvider);
     final notifications = _ref.read(notificationServiceProvider);
     final repo = _ref.read(inventoryRepositoryProvider);
@@ -145,23 +144,22 @@ class InventoryActions {
             logs: await repo.watchLogs().first,
           ));
       await notifications.rescheduleSummaries(
-        now: DateTime.now(),
         hour: s.summaryHour,
         minute: s.summaryMinute,
-        build: (day) => buildSummaryContent(
-          forDay: day,
-          items: snapshot.items,
-          batches: snapshot.batches,
-          recentLogs: snapshot.logs,
-          warningDays: s.expiryWarningDays,
-        ),
+        items: snapshot.items,
+        batches: snapshot.batches,
+        recentLogs: snapshot.logs,
+        warningDays: s.expiryWarningDays,
       );
     });
-    _remindersPending = run.catchError((Object error, StackTrace stack) {
+    final outcome =
+        run.then((_) => true, onError: (Object error, StackTrace stack) {
       developer.log('摘要提醒更新失败',
           name: 'InventoryActions', error: error, stackTrace: stack);
+      return false;
     });
-    return _remindersPending;
+    _remindersPending = outcome.then((_) {});
+    return outcome;
   }
 
   /// 启动钩子：冷启动清扫待删残留、每日首次启动补备份、重挂通知。
@@ -169,12 +167,12 @@ class InventoryActions {
     await _svc.purgePendingDeletes();
     _ref.invalidate(pendingDeletesProvider);
     final s = _ref.read(settingsProvider);
+    await rescheduleReminderSummaries();
     if (s.onboardingDone && s.autoBackupEnabled) {
       final backed = await _backup.autoBackupIfNeeded();
       // 每日首次补备份的这一次同样跟随云端推送
       if (backed) await _autoCloudPush();
     }
-    if (s.dailySummaryEnabled) await rescheduleReminderSummaries();
   }
 
   // ============ 录入 / 编辑 ============
@@ -557,8 +555,9 @@ class InventoryActions {
   Future<Result<void>> deleteLocation({
     required String locationId,
     String? moveToLocationId,
-  }) => _afterChange(_svc.deleteLocation(
-      locationId: locationId, moveToLocationId: moveToLocationId));
+  }) =>
+      _afterChange(_svc.deleteLocation(
+          locationId: locationId, moveToLocationId: moveToLocationId));
 
   // ============ 备份 / 恢复 / 存储 ============
 
@@ -587,6 +586,9 @@ class InventoryActions {
     try {
       await _settings.reloadAfterRestore();
       _onDataChanged();
+      if (!_ref.read(settingsProvider).dailySummaryEnabled) {
+        await rescheduleReminderSummaries();
+      }
     } catch (error, stack) {
       // 数据已提交。刷新界面或通知失败时不能误报整次恢复失败。
       developer.log('恢复后刷新失败', error: error, stackTrace: stack);
@@ -629,7 +631,8 @@ class InventoryActions {
   }
 
   Future<void> setCloudSyncOptions({int? keepCount, bool? autoPush}) async {
-    await _settings.setCloudSyncOptions(keepCount: keepCount, autoPush: autoPush);
+    await _settings.setCloudSyncOptions(
+        keepCount: keepCount, autoPush: autoPush);
   }
 
   Future<({bool ok, String message})> testCloudSync() async {
@@ -662,7 +665,8 @@ class InventoryActions {
     }
   }
 
-  Future<void> _recordCloudSync({required bool ok, required String error}) async {
+  Future<void> _recordCloudSync(
+      {required bool ok, required String error}) async {
     await _ref.read(inventoryRepositoryProvider).setSettings({
       SettingKeys.cloudSyncLastAt: DateTime.now().toIso8601String(),
       SettingKeys.cloudSyncLastOk: ok ? '1' : '0',
