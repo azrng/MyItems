@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide Batch, Column;
@@ -23,8 +25,17 @@ import 'settings_provider.dart';
 class InventoryActions {
   final Ref _ref;
   Timer? _backupDebounce;
+  final _deleteTimers = <String, Timer>{};
 
-  InventoryActions(this._ref);
+  InventoryActions(this._ref) {
+    _ref.onDispose(() {
+      _backupDebounce?.cancel();
+      for (final timer in _deleteTimers.values) {
+        timer.cancel();
+      }
+      _deleteTimers.clear();
+    });
+  }
 
   InventoryService get _svc =>
       InventoryService(_ref.read(inventoryRepositoryProvider));
@@ -54,8 +65,9 @@ class InventoryActions {
   Future<void> _runAutoBackup() async {
     final s = _ref.read(settingsProvider);
     if (!s.autoBackupEnabled) return;
-    await _backup.exportBackupSafely(kind: 'auto');
+    final ok = await _backup.exportBackupSafely(kind: 'auto');
     await _settings.refreshBackupStatus();
+    if (!ok) return;
     // 备份后孤儿扫描：先备份后清理，顺序不可反（§4.10）
     await _sweepOrphanImages();
     await _autoCloudPush();
@@ -70,11 +82,25 @@ class InventoryActions {
   }
 
   Future<void> _sweepOrphanImages() async {
-    final batches =
-        await _ref.read(inventoryRepositoryProvider).watchBatches().first;
-    final referenced =
-        batches.map((b) => b.imagePath).whereType<String>().toSet();
-    await _ref.read(imageServiceProvider).removeOrphans(referenced);
+    final repo = _ref.read(inventoryRepositoryProvider);
+    final images = _ref.read(imageServiceProvider);
+    await repo.transaction(() async {
+      final batches = await repo.watchBatches().first;
+      final referenced =
+          batches.map((b) => b.imagePath).whereType<String>().toSet();
+      final raw = await repo.getSetting(SettingKeys.draft);
+      if (raw != null && raw.isNotEmpty) {
+        try {
+          final draft = jsonDecode(raw);
+          if (draft is Map && draft['imageName'] is String) {
+            referenced.add(draft['imageName'] as String);
+          }
+        } on FormatException {
+          // 损坏的旧草稿没有可恢复的照片引用。
+        }
+      }
+      await images.removeOrphans(referenced);
+    });
   }
 
   /// 时区/时钟变化时重挂每日摘要（timezone-change 惯例）。
@@ -86,9 +112,14 @@ class InventoryActions {
       readWriteSettings:
           (Map<String, String> Function(Map<String, String>) fn) async {
         final repo = _ref.read(inventoryRepositoryProvider);
-        final next = fn(await repo.getAllSettings());
-        await repo.setSettings(next);
-        return next;
+        return repo.transaction(() async {
+          final current = await repo.getAllSettings();
+          final next = fn(current);
+          final changed = Map.fromEntries(
+              next.entries.where((entry) => current[entry.key] != entry.value));
+          if (changed.isNotEmpty) await repo.setSettings(changed);
+          return next;
+        });
       },
     );
   }
@@ -156,27 +187,42 @@ class InventoryActions {
     String? pickedImagePath,
     String? source,
   }) async {
-    final imagePath =
-        await _ref.read(imageServiceProvider).importPicked(pickedImagePath);
-    final result = _afterChange(_svc.saveIntake(
-      existingItemId: existingItemId,
-      name: name,
-      spec: spec,
-      categoryId: categoryId,
-      icon: icon,
-      isConsumable: isConsumable,
-      reminderEnabled: reminderEnabled,
-      locationId: locationId,
-      quantity: quantity,
-      unit: unit,
-      expiryDate: expiryDate,
-      purchasePrice: purchasePrice,
-      purchaseDate: purchaseDate,
-      notes: notes,
-      imagePath: imagePath,
-      source: source,
-    ));
-    await _settings.setLastUsedUnit(unit);
+    final repo = _ref.read(inventoryRepositoryProvider);
+    final svc = _svc;
+    final images = _ref.read(imageServiceProvider);
+    final Result<Item> result;
+    try {
+      // 照片引用、物品、批次和流水一起提交，写入失败后可直接重试。
+      result = await repo.transaction(() async {
+        final imageName = await images.importPicked(pickedImagePath);
+        return svc.saveIntake(
+          existingItemId: existingItemId,
+          name: name,
+          spec: spec,
+          categoryId: categoryId,
+          icon: icon,
+          isConsumable: isConsumable,
+          reminderEnabled: reminderEnabled,
+          locationId: locationId,
+          quantity: quantity,
+          unit: unit,
+          expiryDate: expiryDate,
+          purchasePrice: purchasePrice,
+          purchaseDate: purchaseDate,
+          notes: notes,
+          imagePath: imageName,
+          source: source,
+        );
+      });
+    } catch (error, stack) {
+      developer.log('入库写入失败', error: error, stackTrace: stack);
+      return const Failure('入库失败，请重试');
+    }
+    if (result is Success<Item>) {
+      _settings.reflectLastUsedUnit(unit);
+      Haptics.success();
+      _onDataChanged();
+    }
     return result;
   }
 
@@ -298,23 +344,31 @@ class InventoryActions {
   Future<void> deleteItems(List<String> itemIds) async {
     await _svc.softDeleteItems(itemIds);
     _ref.invalidate(pendingDeletesProvider);
-    Timer(UndoWindows.deleteDebounce, () async {
-      final images = await _svc.purgePendingDeletes();
+    // 同一件物品撤销后再删时，旧计时器不能提前结束新的撤销窗口。
+    late final Timer timer;
+    timer = Timer(UndoWindows.deleteDebounce, () async {
+      final expired = itemIds.where((id) => _deleteTimers[id] == timer).toSet();
+      if (expired.isEmpty) return;
+      for (final id in expired) {
+        _deleteTimers.remove(id);
+      }
+      final images = await _svc.purgePendingDeletes(expired: expired);
       if (images.isNotEmpty) {
-        // 待清理集合直接进入孤儿扫描语义：备份后统一删除
-        final batches =
-            await _ref.read(inventoryRepositoryProvider).watchBatches().first;
-        final referenced =
-            batches.map((b) => b.imagePath).whereType<String>().toSet();
-        await _ref.read(imageServiceProvider).removeOrphans(referenced);
+        await _sweepOrphanImages();
       }
       _ref.invalidate(pendingDeletesProvider);
       _onDataChanged();
     });
+    for (final id in itemIds) {
+      _deleteTimers[id] = timer;
+    }
   }
 
   Future<void> undoDeleteItems(List<String> itemIds) async {
     await _svc.undoSoftDelete(itemIds);
+    for (final id in itemIds) {
+      _deleteTimers.remove(id);
+    }
     _ref.invalidate(pendingDeletesProvider);
   }
 
@@ -465,14 +519,32 @@ class InventoryActions {
 
   Future<void> restore(File zip) async {
     await _backup.restoreFromZip(zip);
+    await _refreshAfterRestore();
+  }
+
+  Future<List<({File file, DateTime modified, int size})>> listLocalExports() =>
+      _backup.listLocalExports();
+
+  Future<void> _refreshAfterRestore() async {
+    for (final timer in _deleteTimers.values) {
+      timer.cancel();
+    }
+    _deleteTimers.clear();
     _ref.invalidate(pendingDeletesProvider);
-    _onDataChanged();
+    _ref.invalidate(lastBackupInfoProvider);
+    try {
+      await _settings.reloadAfterRestore();
+      _onDataChanged();
+    } catch (error, stack) {
+      // 数据已提交。刷新界面或通知失败时不能误报整次恢复失败。
+      developer.log('恢复后刷新失败', error: error, stackTrace: stack);
+    }
   }
 
   Future<bool> runAutoBackupNow() async {
     final ok = await _backup.exportBackupSafely(kind: 'auto');
     await _settings.refreshBackupStatus();
-    await _sweepOrphanImages();
+    if (ok) await _sweepOrphanImages();
     _ref.invalidate(lastBackupInfoProvider);
     return ok;
   }
@@ -558,8 +630,7 @@ class InventoryActions {
     final c = await _savedCloudCredentials();
     if (c == null) throw const SyncException('请先保存账号与应用密码');
     await _cloudSync.restoreBackup(c, name);
-    _ref.invalidate(pendingDeletesProvider);
-    _onDataChanged();
+    await _refreshAfterRestore();
   }
 
   Future<void> deleteCloudBackup(String name) async {

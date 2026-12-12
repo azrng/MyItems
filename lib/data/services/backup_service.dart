@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:archive/archive_io.dart';
 import 'package:drift/drift.dart' hide Batch;
+import 'package:flutter/foundation.dart' show Uint8List, listEquals;
 import 'package:path/path.dart' as p;
 
 import '../../core/constants/app_constants.dart';
@@ -16,9 +18,20 @@ import 'seed_service.dart';
 const backupFormatId = 'azrng.warm_pantry.backup';
 const backupSchemaVersion = 1;
 
+typedef _BackupData = ({
+  List<CategoriesCompanion> categories,
+  List<StorageLocationsCompanion> locations,
+  List<ItemsCompanion> items,
+  List<BatchesCompanion> batches,
+  List<InventoryLogsCompanion> logs,
+  List<RepurchaseItemsCompanion> repurchases,
+  Map<String, String> settings,
+  Map<String, dynamic>? draft,
+  Map<String, ArchiveFile> photos,
+});
+
 /// 完整备份 / 恢复（ZIP = backup.json + images/）。
-/// 手动导出固定走「私有导出目录 + 系统分享面板」；自动备份写私有备份目录。
-/// （Android 10+ 公共 Download 目录需 MediaStore/SAF，与原型假设不同，见交付说明。）
+/// 手动备份和恢复前备份可从应用内另存或恢复，自动备份单独滚动保留。
 class BackupService {
   final InventoryRepository repo;
   final ImageService images;
@@ -55,14 +68,18 @@ class BackupService {
       'sync' => 'warmpantry_sync',
       _ => 'warmpantry_backup',
     };
+    final id = newId();
     final file = File(p.join(
-        dir.path, '${prefix}_${_stamp(stamp)}.myitems.zip'));
-
-    await _writeZip(file);
-    final ok = await _verifyZip(file);
-    if (!ok) {
-      if (await file.exists()) await file.delete();
-      throw const BackupException('校验未通过，请重新导出');
+        dir.path, '${prefix}_${_stamp(stamp)}_$id.myitems.zip'));
+    final partial = File(p.join(dir.path, '.$id.part'));
+    try {
+      await repo.transaction(() => _writeZip(partial));
+      if (!await _verifyZip(partial)) {
+        throw const BackupException('校验未通过，请重新导出');
+      }
+      await partial.rename(file.path);
+    } finally {
+      if (await partial.exists()) await partial.delete();
     }
     if (record) await _recordSuccess(file);
     if (kind == 'auto') await _rollOldBackups();
@@ -76,18 +93,18 @@ class BackupService {
     final json = await _buildBackupJson();
     final encoder = ZipFileEncoder();
     encoder.create(target.path);
-    final tmpJson = File(p.join((await target.parent.create(recursive: true)).path,
-        '.backup_${DateTime.now().millisecondsSinceEpoch}.json'));
-    await tmpJson.writeAsString(jsonEncode(json), flush: true);
-    encoder.addFile(tmpJson, 'backup.json');
-    // 图片按批次 ImagePath 文件名原样打包
-    if (await images.imagesDir.exists()) {
-      await for (final f in images.imagesDir.list()) {
-        if (f is File) encoder.addFile(f, 'images/${p.basename(f.path)}');
+    try {
+      encoder.addArchiveFile(ArchiveFile.string('backup.json', jsonEncode(json)));
+      if (await images.imagesDir.exists()) {
+        await for (final f in images.imagesDir.list(followLinks: false)) {
+          if (f is File) {
+            await encoder.addFile(f, 'images/${p.basename(f.path)}');
+          }
+        }
       }
+    } finally {
+      await encoder.close();
     }
-    encoder.close();
-    if (await tmpJson.exists()) await tmpJson.delete();
   }
 
   Future<Map<String, dynamic>> _buildBackupJson() async {
@@ -163,13 +180,11 @@ class BackupService {
   Map<String, dynamic> _repurchaseJson(RepurchaseItem r) =>
       {'id': r.id, 'itemId': r.itemId, 'status': r.status, 'createdAt': r.createdAt.toIso8601String()};
 
-  /// 校验：重新解包 backup.json 并校验格式标识与 schema（「校验通过 ✓」的依据）。
+  /// 导出和恢复使用同一套 ZIP 条目 CRC 和数据结构校验。
   Future<bool> _verifyZip(File zip) async {
     try {
-      final json = await _readBackupJson(zip);
-      return json != null &&
-          json['format'] == backupFormatId &&
-          json['schemaVersion'] == backupSchemaVersion;
+      await _readBackup(zip);
+      return true;
     } catch (_) {
       return false;
     }
@@ -208,7 +223,7 @@ class BackupService {
   }
 
   /// 自动备份：每日首次启动补做 + 变更后防抖由 Provider 层调度。
-  /// 返回本次是否执行了备份（供坚果云跟随推送判断）。
+  /// 成功生成本地备份后才触发坚果云跟随推送。
   Future<bool> autoBackupIfNeeded() async {
     final enabled = await repo.getSetting(SettingKeys.autoBackupEnabled);
     if (enabled == '0') return false;
@@ -216,8 +231,7 @@ class BackupService {
     final today = Fmt.date(DateTime.now());
     final lastDay = last == null ? null : Fmt.date(DateTime.tryParse(last) ?? DateTime(0));
     if (lastDay != today) {
-      await exportBackupSafely(kind: 'auto');
-      return true;
+      return exportBackupSafely(kind: 'auto');
     }
     return false;
   }
@@ -238,55 +252,207 @@ class BackupService {
 
   // ============ 恢复 ============
 
-  Future<Map<String, dynamic>?> _readBackupJson(File zip) async {
-    final decoder = ZipDecoder().decodeBytes(await zip.readAsBytes());
-    final entry = decoder.findFile('backup.json');
-    if (entry == null) return null;
-    return jsonDecode(utf8.decode(entry.content as List<int>)) as Map<String, dynamic>;
-  }
-
-  /// 恢复流程（requirement.md §7.1）：预导出 → 解包校验 → 覆盖 → 图片回填 → 补预置。
-  Future<void> restoreFromZip(File zip) async {
-    final json = await _readBackupJson(zip);
-    if (json == null || json['format'] != backupFormatId) {
-      throw const BackupException('不是有效的暖仓备份包');
-    }
-    // 后悔药：覆盖前先导出当前数据
-    await exportBackup(kind: 'pre_restore');
-
-    final categories = (json['categories'] as List? ?? []).cast<Map<String, dynamic>>();
-    final locations = (json['locations'] as List? ?? []).cast<Map<String, dynamic>>();
-    final items = (json['items'] as List? ?? []).cast<Map<String, dynamic>>();
-    final batches = (json['batches'] as List? ?? []).cast<Map<String, dynamic>>();
-    final logs = (json['inventoryLogs'] as List? ?? []).cast<Map<String, dynamic>>();
-    final repurchases = (json['repurchases'] as List? ?? []).cast<Map<String, dynamic>>();
-    final settings = (json['settings'] as Map<String, dynamic>? ?? {});
-
-    await repo.replaceAllData(
-      categories: categories.map(_categoryFromJson).toList(),
-      locations: locations.map(_locationFromJson).toList(),
-      items: items.map(_itemFromJson).toList(),
-      batches: batches.map(_batchFromJson).toList(),
-      logs: logs.map(_logFromJson).toList(),
-      repurchases: repurchases.map(_repurchaseFromJson).toList(),
-    );
-    await repo.setSettings(settings.map((k, v) => MapEntry(k, '$v')));
-
-    // 图片回填：缺失图片的批次按无照片处理，不阻断导入
-    await images.ensureDir();
-    final decoder = ZipDecoder().decodeBytes(await zip.readAsBytes());
-    for (final entry in decoder.files) {
-      if (entry.isFile && entry.name.startsWith('images/')) {
-        final name = p.basename(entry.name);
-        final out = File(p.join(images.imagesDir.path, name));
-        if (!await out.exists()) {
-          await out.writeAsBytes(entry.content as List<int>);
+  /// 列出本机手动导出和恢复前留存点，兼容仅含秒级时间戳的旧文件名。
+  Future<List<({File file, DateTime modified, int size})>>
+      listLocalExports() async {
+    final snapshots = <({File file, DateTime modified, int size})>[];
+    if (!await exportDir.exists()) return snapshots;
+    await for (final entry in exportDir.list(followLinks: false)) {
+      final name = p.basename(entry.path);
+      if (entry is File &&
+          (name.startsWith('warmpantry_pre_restore_') ||
+              name.startsWith('warmpantry_backup_')) &&
+          name.endsWith('.myitems.zip')) {
+        final stat = await entry.stat();
+        if (stat.type == FileSystemEntityType.file) {
+          snapshots.add((file: entry, modified: stat.modified, size: stat.size));
         }
       }
     }
+    snapshots.sort((a, b) => b.modified.compareTo(a.modified));
+    return snapshots;
+  }
 
-    // 导入完成后补齐预置分类与位置（同名不动）
-    await seed.seed(withPresetLocations: true);
+  Future<_BackupData> _readBackup(File zip) async {
+    final bytes = await zip.readAsBytes();
+    try {
+      final archive = ZipDecoder().decodeBytes(bytes, verify: true);
+      final manifest = archive.findFile('backup.json');
+      if (manifest == null || !manifest.isFile) {
+        throw const BackupException('备份包缺少 backup.json');
+      }
+      final json = jsonDecode(utf8.decode(manifest.content as List<int>));
+      if (json is! Map<String, dynamic> || json['format'] != backupFormatId) {
+        throw const BackupException('不是有效的暖仓备份包');
+      }
+      if (json['schemaVersion'] is! int ||
+          json['schemaVersion'] != backupSchemaVersion) {
+        throw const BackupException('不支持此备份版本');
+      }
+      final exportedAt = json['exportedAt'];
+      if (exportedAt is! String || DateTime.tryParse(exportedAt) == null) {
+        throw const BackupException('备份缺少有效的导出时间');
+      }
+      List<T> rows<T>(String key, T Function(Map<String, dynamic>) parse) {
+        final value = json[key];
+        if (value is! List) throw BackupException('备份缺少有效的 $key 数据表');
+        final ids = <String>{};
+        return value.map((row) {
+          if (row is! Map<String, dynamic>) {
+            throw BackupException('备份的 $key 数据行无效');
+          }
+          final id = row['id'];
+          if (id is! String || id.isEmpty || !ids.add(id)) {
+            throw BackupException('备份的 $key 数据行无效');
+          }
+          return parse(row);
+        }).toList();
+      }
+
+      final settings = json['settings'];
+      if (settings is! Map<String, dynamic> ||
+          settings.values.any((v) => v is! String)) {
+        throw const BackupException('备份缺少有效的 settings 设置');
+      }
+      final photos = <String, ArchiveFile>{};
+      for (final entry in archive.files) {
+        if (!entry.name.startsWith('images/') || !entry.isFile) continue;
+        final name = entry.name.substring('images/'.length);
+        if (images.resolve(name) == null || name.contains(':')) {
+          throw const BackupException('备份中的照片文件名无效');
+        }
+        photos[name] = entry;
+      }
+      final _BackupData data = (
+        categories: rows('categories', _categoryFromJson),
+        locations: rows('locations', _locationFromJson),
+        items: rows('items', _itemFromJson),
+        batches: rows('batches', _batchFromJson),
+        logs: rows('inventoryLogs', _logFromJson),
+        repurchases: rows('repurchases', _repurchaseFromJson),
+        settings: Map<String, String>.from(settings),
+        draft: _readDraft(settings[SettingKeys.draft] as String?),
+        photos: photos,
+      );
+      final usedPhotos = {
+        for (final b in data.batches) b.imagePath.value,
+        data.draft?['imageName'],
+      };
+      for (final name in usedPhotos.whereType<String>()) {
+        final photo = photos[name];
+        if (photo != null) await _verifyPhoto(name, photo.content as List<int>);
+      }
+      return data;
+    } on BackupException {
+      rethrow;
+    } catch (_) {
+      throw const BackupException('备份包损坏或数据格式不正确');
+    }
+  }
+
+  Future<void> _previousRestore = Future.value();
+
+  /// 本地和云端共用同一个恢复队列，前一次清理结束后才处理下一份。
+  Future<void> restoreFromZip(File zip) {
+    final restore = _previousRestore.then((_) => _restore(zip));
+    _previousRestore = restore.catchError((Object _) {});
+    return restore;
+  }
+
+  Future<void> _restore(File zip) async {
+    final data = await _readBackup(zip);
+    final draft = data.draft;
+    final created = <File>[];
+    try {
+      await repo.transaction(() async {
+        // 留存点与实际覆盖读取同一份本机数据，失败时连备份状态也保持原样。
+        await exportBackup(kind: 'pre_restore', record: false);
+        final names = await _restorePhotos(data.photos, created);
+        final batches = [
+          for (final b in data.batches)
+            b.copyWith(imagePath: Value(names[b.imagePath.value])),
+        ];
+        if (draft != null && draft['imageName'] is String) {
+          draft['imageName'] = names[draft['imageName']];
+          data.settings[SettingKeys.draft] = jsonEncode(draft);
+        }
+        await repo.replaceAllData(
+          categories: data.categories,
+          locations: data.locations,
+          items: data.items,
+          batches: batches,
+          logs: data.logs,
+          repurchases: data.repurchases,
+        );
+        await repo.replaceSettings(data.settings);
+        await seed.seed(withPresetLocations: true);
+      });
+    } catch (_) {
+      // 旧图片从未覆盖。即使进程中断，新增的无引用文件仍可由孤儿扫描回收。
+      for (final file in created) {
+        try {
+          await file.delete();
+        } on FileSystemException {
+          // 文件已被清理或暂时被占用，保留原来的恢复错误。
+        }
+      }
+      rethrow;
+    }
+  }
+
+  Map<String, dynamic>? _readDraft(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final draft = jsonDecode(raw);
+      return draft is Map<String, dynamic> ? draft : null;
+    } on FormatException {
+      // 历史草稿可能无法解析，原设置内容仍保留。
+      return null;
+    }
+  }
+
+  Future<Map<String, String>> _restorePhotos(
+      Map<String, ArchiveFile> photos, List<File> created) async {
+    final names = <String, String>{};
+    if (photos.isEmpty) return names;
+    await images.ensureDir();
+    for (final entry in photos.entries) {
+      final bytes = entry.value.content as List<int>;
+      var file = images.resolve(entry.key)!;
+      final type = await FileSystemEntity.type(file.path, followLinks: false);
+      if (type == FileSystemEntityType.file) {
+        if (listEquals(await file.readAsBytes(), bytes)) {
+          names[entry.key] = entry.key;
+          continue;
+        }
+        // 同名不同内容只能使用新名字，直到事务提交前旧数据库始终能打开原图。
+        file = images.resolve('${newId()}${p.extension(entry.key)}')!;
+      } else if (type != FileSystemEntityType.notFound) {
+        throw BackupException('照片路径已被占用：${entry.key}');
+      }
+      await file.create(exclusive: true);
+      created.add(file);
+      await file.writeAsBytes(bytes, flush: true);
+      names[entry.key] = p.basename(file.path);
+    }
+    return names;
+  }
+
+  Future<void> _verifyPhoto(String name, List<int> bytes) async {
+    try {
+      final codec = await ui.instantiateImageCodec(
+          bytes is Uint8List ? bytes : Uint8List.fromList(bytes),
+          targetWidth: 1,
+          targetHeight: 1);
+      try {
+        final frame = await codec.getNextFrame();
+        frame.image.dispose();
+      } finally {
+        codec.dispose();
+      }
+    } catch (_) {
+      throw BackupException('备份中的照片无法读取：$name');
+    }
   }
 
   CategoriesCompanion _categoryFromJson(Map<String, dynamic> j) => CategoriesCompanion(
@@ -365,7 +531,7 @@ class BackupService {
         createdAt: Value(_date(j['createdAt']) ?? DateTime.now()),
       );
 
-  DateTime? _date(dynamic v) => v == null ? null : DateTime.tryParse('$v');
+  DateTime? _date(dynamic v) => v == null ? null : DateTime.parse(v as String);
 
   // ============ 存储占用概览（requirement.md §5.11） ============
 

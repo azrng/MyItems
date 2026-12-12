@@ -324,7 +324,10 @@ class FilterRow extends ConsumerWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppTheme.pagePadding),
-      child: Row(
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           InkWell(
             onTap: () async {
@@ -335,7 +338,8 @@ class FilterRow extends ConsumerWidget {
             },
             borderRadius: BorderRadius.circular(999),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              padding: EdgeInsets.fromLTRB(12, locationId == null ? 7 : 0,
+                  locationId == null ? 12 : 0, locationId == null ? 7 : 0),
               decoration: BoxDecoration(
                 color: scheme.surfaceContainerLowest,
                 borderRadius: BorderRadius.circular(999),
@@ -344,31 +348,36 @@ class FilterRow extends ConsumerWidget {
                         locationId == null ? scheme.outline : scheme.primary),
               ),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text('📍', style: TextStyle(fontSize: 12)),
                   const SizedBox(width: 4),
-                  Text(locName ?? '全部位置',
+                  Flexible(
+                    child: Text(
+                      locName ?? '全部位置',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
                           color: locationId == null
                               ? scheme.onSurfaceVariant
-                              : scheme.onPrimaryContainer)),
-                  if (locationId != null) ...[
-                    const SizedBox(width: 4),
-                    InkWell(
-                      onTap: () => ref
+                              : scheme.onPrimaryContainer),
+                    ),
+                  ),
+                  if (locationId != null)
+                    IconButton(
+                      tooltip: '清除位置筛选',
+                      onPressed: () => ref
                           .read(selectedLocationProvider.notifier)
                           .state = null,
-                      child: Icon(Icons.close_rounded,
-                          size: 14, color: scheme.onPrimaryContainer),
+                      icon: Icon(Icons.close_rounded,
+                          size: 18, color: scheme.onPrimaryContainer),
                     ),
-                  ],
                 ],
               ),
             ),
           ),
-          const SizedBox(width: 8),
           InkWell(
             onTap: () => ref.read(sortModeProvider.notifier).state =
                 sortMode == 0 ? 1 : 0,
@@ -381,6 +390,7 @@ class FilterRow extends ConsumerWidget {
                 border: Border.all(color: scheme.outline),
               ),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                       sortMode == 0

@@ -90,9 +90,7 @@ class _ConsumePageState extends ConsumerState<ConsumePage> {
                 children: [
                   Expanded(
                     child: StatCard(
-                        label: '本月消耗',
-                        value: monthly.monthCount,
-                        suffix: '件'),
+                        label: '本月消耗', value: monthly.monthCount, suffix: '件'),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -240,30 +238,38 @@ class ConsumingRow extends ConsumerWidget {
             const SizedBox(height: 9),
             Meter(value: v.percent / 100),
             const SizedBox(height: 10),
-            Row(
+            OverflowBar(
+              alignment: MainAxisAlignment.spaceBetween,
+              overflowAlignment: OverflowBarAlignment.end,
+              spacing: 8,
+              overflowSpacing: 4,
               children: [
                 Text('${Fmt.quantity(v.totalRemaining)} $unit',
                     style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
                         color: c.inkFaint)),
-                const Spacer(),
-                // 危险操作左置离手，最高频的 −1 主样式放最右拇指位
-                _PillBtn(
-                  label: '✓ 用完',
-                  danger: true,
-                  onTap: () => showFinishSheet(context, ref, v),
-                ),
-                const SizedBox(width: 8),
-                _PillBtn(
-                  label: '记录消耗',
-                  onTap: () => showConsumeSheet(context, v),
-                ),
-                const SizedBox(width: 8),
-                _PillBtn(
-                  label: '−1',
-                  primary: true,
-                  onTap: () => _quickMinus(context, ref, unit),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    // 危险操作左置，最高频的 −1 放在右侧。
+                    _PillBtn(
+                      label: '✓ 用完',
+                      danger: true,
+                      onTap: () => showFinishSheet(context, ref, v),
+                    ),
+                    _PillBtn(
+                      label: '记录消耗',
+                      onTap: () => showConsumeSheet(context, v),
+                    ),
+                    _PillBtn(
+                      label: '−1',
+                      primary: true,
+                      onTap: () => _quickMinus(context, ref, unit),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -322,7 +328,6 @@ class _PillBtn extends StatelessWidget {
       child: Container(
         // 触摸目标高 48（design-system touch_target.minimum_android）
         height: 48,
-        alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
           color: danger
@@ -332,17 +337,19 @@ class _PillBtn extends StatelessWidget {
                   : scheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(999),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w900,
-              color: danger
-                  ? scheme.error
-                  : primary
-                      ? scheme.onPrimaryContainer
-                      : scheme.onSurfaceVariant),
-        ),
+        child: Center(
+            widthFactor: 1,
+            child: Text(
+              label,
+              style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w900,
+                  color: danger
+                      ? scheme.error
+                      : primary
+                          ? scheme.onPrimaryContainer
+                          : scheme.onSurfaceVariant),
+            )),
       ),
     );
   }

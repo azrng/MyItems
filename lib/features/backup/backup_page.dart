@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/theme/app_theme.dart';
@@ -12,6 +13,8 @@ import '../../providers/settings_provider.dart';
 import '../../widgets/app_feedback.dart';
 import '../../widgets/common.dart';
 import 'cloud_sync_section.dart';
+import 'local_backup_dialog.dart';
+import 'save_backup_file.dart';
 
 /// 存储与备份（requirement.md §5.11 / §7.1）。
 class BackupPage extends ConsumerStatefulWidget {
@@ -24,6 +27,9 @@ class BackupPage extends ConsumerStatefulWidget {
 class _BackupPageState extends ConsumerState<BackupPage> {
   ({int db, int images, int backups, int cache})? _usage;
   bool _exporting = false;
+  bool _openingBackup = false;
+
+  bool get _busy => _exporting || _openingBackup;
 
   @override
   void initState() {
@@ -207,7 +213,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           const SizedBox(height: 10),
           // 导出按钮组
           FilledButton(
-            onPressed: _exporting ? null : () => _export(context),
+            onPressed: _busy ? null : () => _export(context),
             child: _exporting
                 ? const SizedBox(
                     height: 20,
@@ -217,13 +223,17 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           ),
           const SizedBox(height: 10),
           OutlinedButton(
-            onPressed: _exporting ? null : () => _export(context, share: true),
+            onPressed: _busy ? null : () => _export(context, share: true),
             child: const Text('分享给家人的其他设备'),
           ),
           const SizedBox(height: 10),
           OutlinedButton(
-            onPressed: () => _restore(context),
+            onPressed: _busy ? null : () => _openBackup(),
             child: const Text('从备份文件恢复'),
+          ),
+          TextButton(
+            onPressed: _busy ? null : () => _openBackup(local: true),
+            child: const Text('查看本机备份'),
           ),
           const SizedBox(height: 18),
           // 云端备份分区（§7.2 云端通道）
@@ -294,17 +304,18 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   }
 
   Future<void> _export(BuildContext context, {bool share = false}) async {
+    if (_busy) return;
     setState(() => _exporting = true);
     try {
-      final file =
-          await ref.read(inventoryActionsProvider).exportNow();
-      if (share && context.mounted) {
+      final file = await ref.read(inventoryActionsProvider).exportNow();
+      if (!context.mounted) return;
+      if (share) {
         await Share.shareXFiles(
           [XFile(file.path)],
           text: '暖仓完整备份（${Fmt.date(DateTime.now())}）',
         );
-      } else if (context.mounted) {
-        showToast(context, '已导出：${file.path.split(Platform.pathSeparator).last}');
+      } else {
+        await _saveCopy(file);
       }
     } catch (e) {
       if (context.mounted) showToast(context, '导出失败：$e');
@@ -313,27 +324,64 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     }
   }
 
-  Future<void> _restore(BuildContext context) async {
-    final ok = await confirmDialog(
-      context,
-      title: '从备份恢复？',
-      content: '恢复会用备份内容覆盖当前手机数据。\n覆盖前会自动导出一份当前数据的备份作为后悔药。',
-      confirmText: '选择备份文件',
-      danger: true,
-    );
-    if (!ok) return;
-    final picked = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['zip'],
-    );
-    if (picked == null || picked.files.single.path == null) return;
+  Future<void> _saveCopy(File file) async {
     try {
-      await ref
-          .read(inventoryActionsProvider)
-          .restore(File(picked.files.single.path!));
-      if (context.mounted) showToast(context, '恢复完成，数据已覆盖');
+      final saved = await saveBackupFile(file);
+      if (mounted) {
+        showToast(context, saved == null ? '已取消保存' : '已保存：$saved');
+      }
     } catch (e) {
-      if (context.mounted) showToast(context, '恢复失败：$e');
+      if (mounted) showToast(context, '保存失败：$e');
+    }
+  }
+
+  Future<void> _openBackup({bool local = false}) async {
+    if (_busy) return;
+    setState(() => _openingBackup = true);
+    try {
+      final File selected;
+      final String name;
+      if (local) {
+        final files = await ref.read(inventoryActionsProvider).listLocalExports();
+        if (!mounted) return;
+        if (files.isEmpty) {
+          showToast(context, '暂无本机备份，手动导出或覆盖恢复后可在这里找到');
+          return;
+        }
+        final choice = await selectLocalBackup(context, files);
+        if (choice == null || !mounted) return;
+        if (choice.saveCopy) {
+          await _saveCopy(choice.file);
+          return;
+        }
+        selected = choice.file;
+        name = p.basename(selected.path);
+      } else {
+        final picked = await FilePicker.platform.pickFiles(
+          type: FileType.custom,
+          allowedExtensions: ['zip'],
+        );
+        if (picked == null) return;
+        final path = picked.files.single.path;
+        if (path == null) throw const FileSystemException('无法读取所选备份文件');
+        selected = File(path);
+        name = picked.files.single.name;
+      }
+      if (!mounted) return;
+      final ok = await confirmDialog(
+        context,
+        title: '从备份恢复？',
+        content: '将用「$name」覆盖当前数据。\n覆盖前会自动留存当前数据，可在「查看本机备份」中找回。',
+        confirmText: '覆盖恢复',
+        danger: true,
+      );
+      if (!ok || !mounted) return;
+      await ref.read(inventoryActionsProvider).restore(selected);
+      if (mounted) showToast(context, '恢复完成，数据已覆盖');
+    } catch (e) {
+      if (mounted) showToast(context, '恢复失败：$e');
+    } finally {
+      if (mounted) setState(() => _openingBackup = false);
     }
   }
 

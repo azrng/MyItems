@@ -496,36 +496,34 @@ class InventoryService {
   // ================= 删除（§4.8 两段式软删缓冲） =================
 
   /// 确认删除：先进入待删集合（持久化），界面立即移除；超时/退出后 purge。
-  Future<List<String>> softDeleteItems(List<String> itemIds) async {
-    final pending = await pendingDeleteIds();
-    final next = {...pending, ...itemIds}.toList();
-    await repo.setSetting(SettingKeys.pendingDeletes, next.join(','));
-    return next;
-  }
-
-  Future<List<String>> pendingDeleteIds() async {
-    final raw = await repo.getSetting(SettingKeys.pendingDeletes);
-    if (raw == null || raw.isEmpty) return [];
-    return raw.split(',').where((e) => e.isNotEmpty).toList();
-  }
+  Future<List<String>> softDeleteItems(List<String> itemIds) =>
+      repo.transaction(() async {
+        final next = {...await repo.pendingDeleteIds(), ...itemIds}.toList();
+        await repo.setSetting(SettingKeys.pendingDeletes, next.join(','));
+        return next;
+      });
 
   /// 撤销软删。
-  Future<void> undoSoftDelete(List<String> itemIds) async {
-    final pending = await pendingDeleteIds();
-    final next = pending.where((e) => !itemIds.contains(e)).toList();
-    await repo.setSetting(SettingKeys.pendingDeletes, next.join(','));
-  }
+  Future<void> undoSoftDelete(List<String> itemIds) => repo.transaction(() async {
+        final next = (await repo.pendingDeleteIds()).toSet()..removeAll(itemIds);
+        await repo.setSetting(SettingKeys.pendingDeletes, next.join(','));
+      });
 
   /// 真正落盘清除（窗口超时 / 离开页面 / 冷启动清扫时调用）。返回被清除物品的图片名。
-  Future<List<String>> purgePendingDeletes() async {
-    final ids = await pendingDeleteIds();
-    if (ids.isEmpty) return [];
-    final batches = await repo.getBatchesOfItems(ids);
-    final images = batches.map((b) => b.imagePath).whereType<String>().toList();
-    await repo.deleteItemsAndBatches(ids);
-    await repo.setSetting(SettingKeys.pendingDeletes, '');
-    return images;
-  }
+  Future<List<String>> purgePendingDeletes({Set<String>? expired}) =>
+      repo.transaction(() async {
+        final pending = (await repo.pendingDeleteIds()).toSet();
+        // 冷启动清扫全部残留；运行期间只处理这一轮已到期且仍待删的物品。
+        final ids = expired == null
+            ? pending.toList()
+            : pending.intersection(expired).toList();
+        if (ids.isEmpty) return <String>[];
+        final batches = await repo.getBatchesOfItems(ids);
+        await repo.deleteItemsAndBatches(ids);
+        pending.removeAll(ids);
+        await repo.setSetting(SettingKeys.pendingDeletes, pending.join(','));
+        return batches.map((b) => b.imagePath).whereType<String>().toList();
+      });
 
   // ================= 编辑保存（§4.7） =================
 

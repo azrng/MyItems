@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -106,6 +108,29 @@ void main() {
 
     await sync.restoreBackup(creds, entry.name);
     expect(await itemCount(), 0, reason: '云端备份恢复后回到推送时点');
+  });
+
+  test('云端 ZIP 缺少库存表时保留本机库存并清理下载缓存', () async {
+    await svc.saveIntake(
+      name: '需保留的牛奶',
+      categoryId: (await repo.getCategories()).first.id,
+      isConsumable: true,
+      reminderEnabled: true,
+      locationId: (await repo.getLocations()).first.id,
+      quantity: 2,
+      unit: '盒',
+    );
+    final entry = await sync.uploadBackup(creds, keepCount: 5);
+    final original = ZipDecoder().decodeBytes(dav.stored[entry.name]!);
+    final data = jsonDecode(utf8.decode(original.findFile('backup.json')!.content as List<int>)) as Map<String, dynamic>;
+    data.remove('items');
+    final bytes = utf8.encode(jsonEncode(data));
+    dav.stored[entry.name] = ZipEncoder().encode(
+        Archive()..addFile(ArchiveFile('backup.json', bytes.length, bytes)))!;
+    await expectLater(sync.restoreBackup(creds, entry.name),
+        throwsA(isA<BackupException>()));
+    expect((await repo.watchItems().first).single.name, '需保留的牛奶');
+    expect(await backup.cacheDir.list().toList(), isEmpty);
   });
 
   test('恢复与删除的空名校验', () async {

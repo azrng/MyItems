@@ -30,106 +30,117 @@ class HomePage extends ConsumerWidget {
         child: ListView(
           controller: ShellScaffold.tabScrollControllers[0],
           padding: EdgeInsets.fromLTRB(
-              AppTheme.pagePadding,
-              12,
-              AppTheme.pagePadding,
-              118 + MediaQuery.viewPaddingOf(context).bottom),
+              0, 12, 0, 118 + MediaQuery.viewPaddingOf(context).bottom),
           children: [
-            _GreetHeader(settings: settings, now: now),
-            const SizedBox(height: 18),
-            Row(
-              children: [
-                Expanded(
-                  child: StatCard(
-                    label: '在库',
-                    value: stats.inStock,
-                    suffix: '件',
-                    onTap: () => context.go('/library'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: StatCard(
-                    label: '⚠️临期',
-                    value: stats.expiring,
-                    suffix: '件',
-                    alert: stats.expiring > 0,
-                    onTap: () => context.push('/expiring'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: StatCard(
-                    label: '今日消耗',
-                    value: stats.todayConsume,
-                    suffix: '件',
-                    onTap: () => context.go('/consume'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            SectionHeader(
-              emoji: '🍜',
-              title: '先吃先喝 · 临期专区',
-              action: '全部 ›',
-              onAction: () => context.push('/expiring'),
-            ),
+            Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: AppTheme.pagePadding),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _GreetHeader(settings: settings, now: now),
+                      const SizedBox(height: 18),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: StatCard(
+                              label: '在库',
+                              value: stats.inStock,
+                              suffix: '件',
+                              onTap: () => context.go('/library'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: StatCard(
+                              label: '⚠️临期',
+                              value: stats.expiring,
+                              suffix: '件',
+                              alert: stats.expiring > 0,
+                              onTap: () => context.push('/expiring'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: StatCard(
+                              label: '今日消耗',
+                              value: stats.todayConsume,
+                              suffix: '件',
+                              onTap: () => context.go('/consume'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 24),
+                      SectionHeader(
+                        emoji: '🍜',
+                        title: '先吃先喝 · 临期专区',
+                        action: '全部 ›',
+                        onAction: () => context.push('/expiring'),
+                      ),
+                    ])),
             if (expiring.isEmpty)
-              _emptyExpiling(scheme, c)
+              Padding(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: AppTheme.pagePadding),
+                  child: _emptyExpiling(scheme, c))
             else
-              // 抵消页面 20px 水平约束：卡片触达屏幕物理边缘并自带内容边距
-              UnconstrainedBox(
-                clipBehavior: Clip.none,
-                child: SizedBox(
-                  width: MediaQuery.sizeOf(context).width,
-                  height: 132,
-                  child: HorizontalEdgeFade(
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: AppTheme.pagePadding),
-                      itemCount: expiring.length.clamp(0, 10),
-                      separatorBuilder: (_, __) => const SizedBox(width: 10),
-                      itemBuilder: (context, i) =>
-                          ExpiringCard(entry: expiring[i], now: now),
-                    ),
+              SizedBox(
+                height: 132,
+                child: HorizontalEdgeFade(
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppTheme.pagePadding),
+                    itemCount: expiring.length.clamp(0, 10),
+                    separatorBuilder: (_, __) => const SizedBox(width: 10),
+                    itemBuilder: (context, i) =>
+                        ExpiringCard(entry: expiring[i], now: now),
                   ),
                 ),
               ),
-            const SizedBox(height: 24),
-            SectionHeader(
-              emoji: '✨',
-              title: '快捷入口',
-            ),
-            const _QuickEntries(),
-            const SizedBox(height: 24),
-            SectionHeader(
-              emoji: '📊',
-              title: '本周消耗节奏',
-              action: '查看记录 ›',
-              onAction: () => context.go('/consume'),
-            ),
-            WeekBars(
-                values: stats.weekBars,
-                total: stats.weekBars.fold(0, (a, b) => a + b)),
-            const SizedBox(height: 8),
-            _StreakLine(stats.streak),
-            const SizedBox(height: 24),
-            SectionHeader(
-              emoji: '📥',
-              title: '最近入库',
-              action: '物品库 ›',
-              onAction: () => context.go('/library'),
-            ),
-            if (stats.recentIntakes.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 18),
-                child: Text('还没有入库记录，点底部 ＋ 添加第一件吧',
-                    style: TextStyle(fontSize: 12.5, color: c.inkFaint)),
-              )
-            else
-              ...stats.recentIntakes.map((l) => RecentIntakeRow(log: l)),
+            Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: AppTheme.pagePadding),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 24),
+                      SectionHeader(
+                        emoji: '✨',
+                        title: '快捷入口',
+                      ),
+                      const _QuickEntries(),
+                      const SizedBox(height: 24),
+                      SectionHeader(
+                        emoji: '📊',
+                        title: '本周消耗节奏',
+                        action: '查看记录 ›',
+                        onAction: () => context.go('/consume'),
+                      ),
+                      WeekBars(
+                          values: stats.weekBars,
+                          total: stats.weekBars.fold(0, (a, b) => a + b)),
+                      const SizedBox(height: 8),
+                      _StreakLine(stats.streak),
+                      const SizedBox(height: 24),
+                      SectionHeader(
+                        emoji: '📥',
+                        title: '最近入库',
+                        action: '物品库 ›',
+                        onAction: () => context.go('/library'),
+                      ),
+                      if (stats.recentIntakes.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 18),
+                          child: Text('还没有入库记录，点底部 ＋ 添加第一件吧',
+                              style:
+                                  TextStyle(fontSize: 12.5, color: c.inkFaint)),
+                        )
+                      else
+                        ...stats.recentIntakes
+                            .map((l) => RecentIntakeRow(log: l)),
+                    ])),
           ],
         ),
       ),

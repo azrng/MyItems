@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../../core/utils/formatters.dart' show newId;
 import 'backup_service.dart';
 import 'webdav_client.dart';
 
@@ -60,16 +61,17 @@ class CloudSyncService {
   Future<List<CloudBackupEntry>> listBackups(WebDavCredentials c) =>
       webdav.listBackups(c);
 
-  /// 下载指定云端备份并全量覆盖导入本地（restoreFromZip 内含后悔药预导出，不可自动回滚）。
+  /// 下载指定备份并通过本地恢复流程校验、留存和还原。
   Future<void> restoreBackup(WebDavCredentials c, String name) async {
     if (name.trim().isEmpty) {
       throw const SyncException('未选择要恢复的备份');
     }
     final bytes = await webdav.download(c, name);
     await backup.cacheDir.create(recursive: true);
-    final tmp = File(p.join(backup.cacheDir.path, 'warmpantry_cloud_restore.zip'));
-    await tmp.writeAsBytes(bytes, flush: true);
+    final tmp = File(p.join(
+        backup.cacheDir.path, 'warmpantry_cloud_restore_${newId()}.zip'));
     try {
+      await tmp.writeAsBytes(bytes, flush: true);
       await backup.restoreFromZip(tmp);
     } finally {
       try {

@@ -1,17 +1,24 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:warmpantry/core/utils/result.dart';
 import 'package:warmpantry/data/database/app_database.dart';
 import 'package:warmpantry/data/repositories/inventory_repository.dart';
 import 'package:warmpantry/data/services/inventory_service.dart';
+import 'package:warmpantry/core/constants/app_constants.dart';
+import 'package:warmpantry/providers/actions.dart';
+import 'package:warmpantry/providers/core_providers.dart';
+import 'package:warmpantry/providers/settings_provider.dart';
 
 /// T013 修复的真实链路 smoke：批次级用完 / 批次删除 / 位置删除（含占用迁移）。
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late Directory tmp;
   late AppDatabase db;
   late DriftInventoryRepository repo;
@@ -67,6 +74,71 @@ void main() {
     }
     return item.id;
   }
+
+  test('并发软删除保留两组物品，定时清理只删除已到期且未撤销的记录', () async {
+    final first = await seedItemWithBatches(1);
+    final second = await seedItemWithBatches(1);
+    await Future.wait([svc.softDeleteItems([first]), svc.softDeleteItems([second])]);
+    expect(await repo.pendingDeleteIds(), unorderedEquals([first, second]));
+    await svc.purgePendingDeletes(expired: {first});
+    expect(await repo.getItem(first), isNull);
+    expect(await repo.getBatchesOfItems([first]), isEmpty);
+    expect(await repo.getItem(second), isNotNull);
+    await svc.undoSoftDelete([second]);
+    await svc.purgePendingDeletes(expired: {second});
+    expect(await repo.getBatchesOfItems([second]), hasLength(1));
+    expect(await repo.pendingDeleteIds(), isEmpty);
+  });
+
+  test('备份后的图片清理保留只被录入草稿引用的照片', () async {
+    final images = Directory(p.join(tmp.path, 'images'));
+    final container = ProviderContainer(overrides: [
+      inventoryRepositoryProvider.overrideWithValue(repo),
+      settingsSeedProvider.overrideWithValue(const SettingsState()),
+      imageDirProvider.overrideWithValue(images),
+      backupDirsProvider.overrideWithValue((
+        backup: Directory(p.join(tmp.path, 'backups')),
+        export: Directory(p.join(tmp.path, 'exports')),
+        cache: Directory(p.join(tmp.path, 'cache')),
+        db: File(p.join(tmp.path, 'test.sqlite')),
+      )),
+    ]);
+    addTearDown(container.dispose);
+    await images.create();
+    final draftPhoto = File(p.join(images.path, 'oats.jpg'));
+    final orphan = File(p.join(images.path, 'old.jpg'));
+    final png = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4wMDwHwAExAHw6IW2pAAAAABJRU5ErkJggg==');
+    await draftPhoto.writeAsBytes(png);
+    await orphan.writeAsBytes([4]);
+    await repo.setSetting(SettingKeys.draft, jsonEncode({'imageName': 'oats.jpg'}));
+    expect(await container.read(inventoryActionsProvider).runAutoBackupNow(), isTrue);
+    expect(await draftPhoto.readAsBytes(), png);
+    expect(await orphan.exists(), isFalse);
+  });
+
+  test('批次写入中断后保留草稿，重试只生成一个物品', () async {
+    await repo.setSetting(SettingKeys.draft, '{"name":"吐司"}');
+    final container = ProviderContainer(overrides: [
+      inventoryRepositoryProvider.overrideWithValue(repo),
+      settingsSeedProvider.overrideWithValue(const SettingsState(dailySummaryEnabled: false)),
+      imageDirProvider.overrideWithValue(Directory(p.join(tmp.path, 'images'))),
+    ]);
+    addTearDown(container.dispose);
+    final actions = container.read(inventoryActionsProvider);
+    Future<Result<Item>> save() => actions.saveIntake(
+          name: '吐司', categoryId: 'c1', isConsumable: true,
+          reminderEnabled: true, locationId: 'loc-a', quantity: 1, unit: '袋',
+        );
+    await db.customStatement(
+        "CREATE TRIGGER interrupt_batch BEFORE INSERT ON batches BEGIN SELECT RAISE(ABORT, '模拟写入失败'); END");
+    expect((await save()).isFailure, isTrue);
+    expect(await repo.findByName('吐司'), isEmpty);
+    expect(await repo.getSetting(SettingKeys.draft), '{"name":"吐司"}');
+    await db.customStatement('DROP TRIGGER interrupt_batch');
+    expect((await save()).dataOrNull, isNotNull);
+    expect(await repo.findByName('吐司'), hasLength(1));
+  });
 
   test('finishBatch 只清零指定批次，其他批次与在库状态不受影响', () async {
     final itemId = await seedItemWithBatches(3);

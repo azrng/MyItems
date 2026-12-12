@@ -125,12 +125,12 @@ class _WarmPantryAppState extends ConsumerState<WarmPantryApp> {
       // 移动端也显示滚动条（scrollbars 惯例，桌面端框架已自带）
       scrollBehavior: const AlwaysScrollbarBehavior(),
       routerConfig: router,
-      // 系统大字号封顶 1.1：尊重无障碍偏好同时防止布局溢出（design-system accessibility.text_scale）
+      // 正文跟随系统字号，在已适配的 1.3 倍范围内保留平台缩放曲线。
       builder: (context, child) {
         final mediaQuery = MediaQuery.of(context);
         return MediaQuery(
           data: mediaQuery.copyWith(
-            textScaler: mediaQuery.textScaler.clamp(maxScaleFactor: 1.1),
+            textScaler: mediaQuery.textScaler.clamp(maxScaleFactor: 1.3),
           ),
           child: child!,
         );

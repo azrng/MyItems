@@ -54,20 +54,7 @@ class ItemDetailPage extends ConsumerWidget {
           children: [
             Row(
               children: [
-                InkWell(
-                  onTap: () => context.pop(),
-                  borderRadius: BorderRadius.circular(14),
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainerLowest,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: scheme.outlineVariant),
-                    ),
-                    child: const Icon(Icons.arrow_back_rounded, size: 20),
-                  ),
-                ),
+                const AppBackButton(),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(item?.name ?? '物品详情',

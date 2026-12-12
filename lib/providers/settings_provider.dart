@@ -174,9 +174,9 @@ class SettingsController extends Notifier<SettingsState> {
   Future<void> markChangelogSeen(String version) =>
       _write({SettingKeys.seenChangelogVersion: version});
 
-  Future<void> setLastUsedUnit(String unit) async {
+  /// 入库事务已持久化单位，在提交后同步界面状态。
+  void reflectLastUsedUnit(String unit) {
     state = state.copyWith(lastUsedUnit: unit);
-    await _write({SettingKeys.lastUsedUnit: unit});
   }
 
   /// 铃铛点击：置为当日已读，红点熄灭（§5.2）。
@@ -199,6 +199,10 @@ class SettingsController extends Notifier<SettingsState> {
       lastBackupOk: m[SettingKeys.lastBackupOk] != '0',
       lastBackupError: m[SettingKeys.lastBackupError] ?? '',
     );
+  }
+
+  Future<void> reloadAfterRestore() async {
+    state = settingsFromMap(await ref.read(inventoryRepositoryProvider).getAllSettings());
   }
 
   /// 保存坚果云配置。[token] 为 null 或空串表示保持已存应用密码不变

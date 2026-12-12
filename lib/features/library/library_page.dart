@@ -346,10 +346,11 @@ class _MultiActionBar extends ConsumerWidget {
     );
     if (!ok) return;
     final ids = ref.read(selectedIdsProvider).toList();
-    await ref.read(inventoryActionsProvider).deleteItems(ids);
-    _exitSelect(ref);
+    final actions = ref.read(inventoryActionsProvider);
+    await actions.deleteItems(ids);
+    if (context.mounted) _exitSelect(ref);
     showUndoBarOn(messenger, '已移出 ${ids.length} 件物品',
-        onUndo: () => ref.read(inventoryActionsProvider).undoDeleteItems(ids));
+        onUndo: () => actions.undoDeleteItems(ids));
   }
 
   void _exitSelect(WidgetRef ref) {

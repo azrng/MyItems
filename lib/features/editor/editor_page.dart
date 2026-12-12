@@ -47,6 +47,9 @@ class _EditorPageState extends ConsumerState<EditorPage> {
   DateTime? _expiry;
   DateTime? _purchaseDate;
   String? _pickedImage;
+  String? _draftPhotoName;
+  String? _loadedDraft;
+  bool _savingDraft = false;
   bool _initialized = false;
   bool _submitting = false; // 提交防重：保存进行中禁用按钮并拦截重复提交
   late String _pristine; // 初始化完成时的字段快照，作为返回脏检查基线
@@ -77,6 +80,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         _purchaseDate?.toIso8601String(),
         _pickedImageTempPath,
         _pickedImage,
+        _draftPhotoName,
       ].join('\u241F');
 
   bool get _dirty => _initialized && _snapshot() != _pristine;
@@ -92,6 +96,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
       final item = await ref
           .read(inventoryRepositoryProvider)
           .getItem(widget.editItemId!);
+      if (!mounted) return;
       if (item == null) {
         if (mounted) Navigator.pop(context);
         return;
@@ -99,6 +104,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
       final batches = await ref
           .read(inventoryRepositoryProvider)
           .getBatchesOfItems([item.id]);
+      if (!mounted) return;
       final primary = _primaryOf(batches);
       _name.text = item.name;
       _spec.text = item.spec ?? '';
@@ -124,10 +130,12 @@ class _EditorPageState extends ConsumerState<EditorPage> {
       final extra = GoRouterState.of(context).extra;
       if (extra is String) {
         final item = await ref.read(inventoryRepositoryProvider).getItem(extra);
+        if (!mounted) return;
         if (item != null) {
           final batches = await ref
               .read(inventoryRepositoryProvider)
               .getBatchesOfItems([item.id]);
+          if (!mounted) return;
           final last = _primaryOf(batches);
           _name.text = item.name;
           _spec.text = item.spec ?? '';
@@ -138,9 +146,9 @@ class _EditorPageState extends ConsumerState<EditorPage> {
           _expiry = last?.expiryDate;
           _qty.text = Fmt.quantity(last?.initialQuantity ?? 1);
         }
+      } else {
+        await _restoreDraft();
       }
-
-      await _restoreDraft();
     }
     _pristine = _snapshot();
     if (mounted) setState(() => _initialized = true);
@@ -150,7 +158,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     final raw = await ref
         .read(inventoryRepositoryProvider)
         .getSetting(SettingKeys.draft);
-    if (raw == null || raw.isEmpty) return;
+    if (!mounted || raw == null || raw.isEmpty) return;
     try {
       final d = jsonDecode(raw) as Map<String, dynamic>;
       _name.text = d['name'] ?? '';
@@ -161,31 +169,75 @@ class _EditorPageState extends ConsumerState<EditorPage> {
       _unit = d['unit'] ?? _unit;
       _isConsumable = d['isConsumable'] ?? true;
       _expiry = d['expiry'] == null ? null : DateTime.tryParse(d['expiry']);
+      _price.text = d['price'] ?? '';
+      _notes.text = d['notes'] ?? '';
+      _purchaseDate = DateTime.tryParse(d['purchaseDate'] ?? '');
+      _reminderEnabled = d['reminderEnabled'] ?? true;
+      _loadedDraft = raw;
+      final imageName = d['imageName'] as String?;
+      if (imageName != null) {
+        final photo = ref.read(imageServiceProvider).resolve(imageName);
+        if (photo != null && await photo.exists()) {
+          _draftPhotoName = imageName;
+        } else if (mounted) {
+          showToast(context, '草稿照片已失效，请重新选择');
+        }
+      }
     } catch (_) {
       // 草稿损坏时直接忽略，不阻断录入
     }
   }
 
   Future<void> _saveDraft() async {
-    final draft = jsonEncode({
+    if (!_initialized || _savingDraft || _submitting) return;
+    final repo = ref.read(inventoryRepositoryProvider);
+    final picked = _pickedImageTempPath;
+    final images = picked == null ? null : ref.read(imageServiceProvider);
+    final before = _snapshot();
+    final fields = <String, Object?>{
       'name': _name.text,
       'spec': _spec.text,
-      'qty': double.tryParse(_qty.text) ?? 1,
+      'qty': _qty.text,
       'categoryId': _categoryId,
       'locationId': _locationId,
       'unit': _unit,
       'isConsumable': _isConsumable,
       'expiry': _expiry?.toIso8601String(),
-    });
-    await ref
-        .read(inventoryRepositoryProvider)
-        .setSetting(SettingKeys.draft, draft);
-    if (mounted) showToast(context, '草稿已保存，下次进入自动恢复');
+      'price': _price.text,
+      'notes': _notes.text,
+      'purchaseDate': _purchaseDate?.toIso8601String(),
+      'reminderEnabled': _reminderEnabled,
+      'savedAt': DateTime.now().toIso8601String(),
+    };
+    setState(() => _savingDraft = true);
+    try {
+      final saved = await repo.transaction(() async {
+        fields['imageName'] = picked == null
+            ? _draftPhotoName
+            : await images!.importPicked(picked);
+        final raw = jsonEncode(fields);
+        await repo.setSetting(SettingKeys.draft, raw);
+        return raw;
+      });
+      _loadedDraft = saved;
+      if (!mounted) return;
+      final unchanged = before == _snapshot();
+      if (_pickedImageTempPath == picked) {
+        _draftPhotoName = fields['imageName'] as String?;
+        _pickedImageTempPath = null;
+      }
+      if (unchanged) _pristine = _snapshot();
+      showToast(context, '草稿已保存，下次进入自动恢复');
+    } catch (_) {
+      if (mounted) showToast(context, '草稿保存失败，请重试');
+    } finally {
+      if (mounted) setState(() => _savingDraft = false);
+    }
   }
 
   /// 提交防重外壳：保存进行中忽略重复点击，按钮由 [_submitting] 禁用。
   Future<void> _submit({required bool continueNext}) async {
-    if (_submitting) return;
+    if (_submitting || _savingDraft || !_initialized) return;
     _submitting = true;
     if (mounted) setState(() {});
     try {
@@ -259,11 +311,15 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     String? existingId;
     final same = await actions.findSameName(_name.text);
     if (same.isNotEmpty) {
-      final attach = await _askSameName(same);
+      final attach = await _askSameName(same.first);
       if (attach == null) return; // 用户取消
-      existingId = attach;
+      if (attach) existingId = same.first.id;
     }
 
+    final repo = ref.read(inventoryRepositoryProvider);
+    final savedPhoto = _draftPhotoName == null
+        ? null
+        : ref.read(imageServiceProvider).resolve(_draftPhotoName)?.path;
     final result = await actions.saveIntake(
       existingItemId: existingId,
       name: _name.text,
@@ -279,22 +335,30 @@ class _EditorPageState extends ConsumerState<EditorPage> {
       purchasePrice: price,
       purchaseDate: _purchaseDate,
       notes: _notes.text.isEmpty ? null : _notes.text,
-      pickedImagePath: _pickedImageTempPath,
+      pickedImagePath: _pickedImageTempPath ?? savedPhoto,
       source: LogSources.manual, // 添加页挂批次是手动录入，不是快捷再入库
     );
-    // 清除草稿
-    await ref
-        .read(inventoryRepositoryProvider)
-        .setSetting(SettingKeys.draft, '');
-
     if (result is Success<Item>) {
-      if (mounted) {
-        Haptics.success();
-        showToast(context, '已入库 🧾');
+      // 只消费本表单恢复或明确保存过的草稿，保留其他录入或回购窗口的草稿。
+      var message = '已入库 🧾';
+      final loaded = _loadedDraft;
+      if (loaded != null) {
+        try {
+          await repo.transaction(() async {
+            if (await repo.getSetting(SettingKeys.draft) == loaded) {
+              await repo.setSetting(SettingKeys.draft, '');
+            }
+          });
+        } catch (_) {
+          message = '已入库，旧草稿未能清除';
+        }
       }
+      if (!mounted) return;
+      Haptics.success();
+      showToast(context, message);
       if (continueNext) {
         _resetForNext();
-      } else if (mounted) {
+      } else {
         context.pop();
       }
     } else if (result is Failure<Item> && mounted) {
@@ -316,10 +380,10 @@ class _EditorPageState extends ConsumerState<EditorPage> {
   }
 
   /// 同名检查（§4.6）：挂到已有物品作为新批次，或确认为新物品。
-  Future<String?> _askSameName(List<Item> same) async {
+  Future<bool?> _askSameName(Item same) {
     final scheme = Theme.of(context).colorScheme;
     FocusManager.instance.primaryFocus?.unfocus();
-    final action = await showDialog<String>(
+    return showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: scheme.surfaceContainerLowest,
@@ -327,22 +391,21 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         title: const Text('已有同名物品',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
         content: Text(
-          '「${same.first.name}」已在库中。\n同一物品的每一批建议挂在它名下，方便多批次一起管理。',
+          '「${same.name}」已在库中。\n同一物品的每一批建议挂在它名下，方便多批次一起管理。',
           style: const TextStyle(fontSize: 13.5, height: 1.5),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, 'new'),
+            onPressed: () => Navigator.pop(ctx, false),
             child: const Text('作为新物品'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(ctx, same.first.id),
+            onPressed: () => Navigator.pop(ctx, true),
             child: const Text('挂到它名下'),
           ),
         ],
       ),
     );
-    return action == 'new' ? null : action;
   }
 
   void _resetForNext() {
@@ -356,6 +419,8 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     _purchaseDate = null;
     // 照片属单件私有，不随连续录入带入下一件
     _pickedImageTempPath = null;
+    _draftPhotoName = null;
+    _loadedDraft = null;
     _pristine = _snapshot(); // 重置后以清空态为脏检查基线
     setState(() {});
   }
@@ -376,7 +441,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
       // canPop 恒 false：返回一律先进脏检查，未保存修改时二次确认防误滑丢弃
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
-        if (didPop || _submitting) return;
+        if (didPop || _submitting || _savingDraft) return;
         // await 前先取 router：避免把 BuildContext 带过 async gap
         final router = GoRouter.of(context);
         if (_dirty) {
@@ -409,7 +474,9 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                   ),
                   if (!_editing)
                     TextButton(
-                      onPressed: _saveDraft,
+                      onPressed: !_initialized || _savingDraft || _submitting
+                          ? null
+                          : _saveDraft,
                       child: const Text('存草稿'),
                     ),
                 ],
@@ -590,7 +657,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 FilledButton(
-                                  onPressed: _submitting
+                                  onPressed: _submitting || _savingDraft
                                       ? null
                                       : () => _submit(continueNext: false),
                                   child: _submitting
@@ -604,7 +671,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                                 if (!_editing) ...[
                                   const SizedBox(height: 8),
                                   OutlinedButton(
-                                    onPressed: _submitting
+                                    onPressed: _submitting || _savingDraft
                                         ? null
                                         : () => _submit(continueNext: true),
                                     child: const Text('保存并继续录入下一件'),
@@ -724,7 +791,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
               color: scheme.outlineVariant,
               strokeAlign: BorderSide.strokeAlignInside),
         ),
-        child: _pickedImageTempPath == null
+        child: _pickedImageTempPath == null && _draftPhotoName == null && _pickedImage == null
             ? Text('📷 拍照记录物品外观（选填）',
                 style: TextStyle(
                     fontSize: 12.5,

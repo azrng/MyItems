@@ -11,6 +11,8 @@ class BatchDeduction {
 
 /// 数据访问边界（backend-AGENTS.md：抽象类 + 实现，异步优先）。
 abstract class InventoryRepository {
+  Future<T> transaction<T>(Future<T> Function() action);
+
   // 分类
   Stream<List<Category>> watchCategories();
   Future<List<Category>> getCategories();
@@ -71,6 +73,7 @@ abstract class InventoryRepository {
   Future<Map<String, String>> getAllSettings();
   Future<void> setSetting(String key, String value);
   Future<void> setSettings(Map<String, String> entries);
+  Future<void> replaceSettings(Map<String, String> entries);
 
   /// 备份恢复用：整库替换（备份恢复链路）。
   Future<void> replaceAllData({
@@ -86,6 +89,9 @@ abstract class InventoryRepository {
 class DriftInventoryRepository implements InventoryRepository {
   final AppDatabase db;
   DriftInventoryRepository(this.db);
+
+  @override
+  Future<T> transaction<T>(Future<T> Function() action) => db.transaction(action);
 
   // ---------- 分类 ----------
   @override
@@ -348,6 +354,13 @@ class DriftInventoryRepository implements InventoryRepository {
             mode: InsertMode.insertOrReplace,
           );
         }
+      });
+
+  @override
+  Future<void> replaceSettings(Map<String, String> entries) =>
+      db.transaction(() async {
+        await db.delete(db.settingsEntries).go();
+        await setSettings(entries);
       });
 
   @override

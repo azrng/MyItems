@@ -34,10 +34,21 @@ class ImageService {
     return newName ?? oldName;
   }
 
-  File? resolve(String? name) =>
-      name == null || name.isEmpty ? null : File(p.join(imagesDir.path, name));
+  File? resolve(String? name) {
+    // 备份中的图片引用只允许文件名，不能解析到应用图片目录外。
+    if (name == null ||
+        name.isEmpty ||
+        name == '.' ||
+        name == '..' ||
+        p.windows.basename(name) != name ||
+        p.windows.rootPrefix(name).isNotEmpty ||
+        p.posix.basename(name) != name) {
+      return null;
+    }
+    return File(p.join(imagesDir.path, name));
+  }
 
-  /// 孤儿扫描：删除未被任何批次引用的图片（仍被引用的一律跳过）。
+  /// 清理批次和录入草稿均未引用的图片。
   Future<int> removeOrphans(Set<String> referencedNames) async {
     if (!await imagesDir.exists()) return 0;
     var removed = 0;
