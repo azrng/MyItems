@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/expiry_helper.dart';
 import '../../core/utils/formatters.dart';
 import '../../providers/actions.dart';
 import '../../data/models/view_models.dart';
@@ -89,132 +90,205 @@ class TodayCard extends StatelessWidget {
 
 /// 「记录消耗」底部弹层（§5.4 完整交互）。
 Future<void> showConsumeSheet(BuildContext context, LibraryItemView v) async {
-  final unit = v.primaryBatch?.unit ?? '件';
-  final qtyCtrl = TextEditingController(text: '1');
-  final noteCtrl = TextEditingController();
-  double qty = 1;
+  if (v.stockByUnit.isEmpty) return;
+  await showAppSheet(context, child: _ConsumeForm(view: v));
+}
 
-  await showAppSheet(
-    context,
-    child: StatefulBuilder(builder: (context, setState) {
-      final cap = v.totalRemaining;
-      final over = qty > cap;
-      final effective = over ? cap : qty;
-      final after = cap - effective;
-      final afterPercent = v.totalInitial <= 0
-          ? 0
-          : ((after / v.totalInitial).clamp(0.0, 1.0) * 100).round();
+class _ConsumeForm extends ConsumerStatefulWidget {
+  final LibraryItemView view;
 
-      return AppBottomSheet(
-        title: '记录消耗 · ${v.item.name}',
-        body: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text('剩余 ${Fmt.quantity(cap)} $unit',
-                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
-                const Spacer(),
-                Text('$afterPercent%',
-                    style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        color: Theme.of(context).colorScheme.onPrimaryContainer)),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Meter(value: afterPercent / 100),
-            const SizedBox(height: 14),
+  const _ConsumeForm({required this.view});
+
+  @override
+  ConsumerState<_ConsumeForm> createState() => _ConsumeFormState();
+}
+
+class _ConsumeFormState extends ConsumerState<_ConsumeForm> {
+  final _qtyCtrl = TextEditingController(text: '1');
+  final _noteCtrl = TextEditingController();
+  late String _unit = widget.view.stockByUnit.keys.first;
+  double _qty = 1;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _qtyCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  void _setAmount(double value) {
+    _qty = value;
+    _qtyCtrl.text = Fmt.quantity(value);
+    _error = null;
+  }
+
+  Widget _choice(String label, bool selected, VoidCallback select) {
+    final scheme = Theme.of(context).colorScheme;
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      selectedColor: scheme.onSurface,
+      checkmarkColor: scheme.surfaceContainerLowest,
+      labelStyle: TextStyle(
+        color: selected && !_saving
+            ? scheme.surfaceContainerLowest
+            : scheme.onSurfaceVariant,
+      ),
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      onSelected: _saving ? null : (_) => select(),
+    );
+  }
+
+  Future<void> _submit(double effective) async {
+    if (_saving || effective <= 0) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final unit = _unit;
+    final actions = ref.read(inventoryActionsProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    final note = _noteCtrl.text.trim();
+    final result = await actions
+        .consume(
+          itemId: widget.view.item.id,
+          quantity: effective,
+          unit: unit,
+          source: LogSources.manual,
+          note: note.isEmpty ? null : note,
+        )
+        .onError<Exception>((error, stack) => const Failure('记录失败，请重试'));
+    final receipt = result.dataOrNull;
+    if (receipt == null) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = result.errorMessage ?? '记录失败，请重试';
+        });
+      }
+      return;
+    }
+    if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+      Navigator.pop(context);
+    }
+    if (!messenger.mounted) return;
+    final amount = '${Fmt.quantity(receipt.qty)} $unit';
+    final logId = receipt.logId;
+    if (logId != null) {
+      showUndoBarOn(messenger, '已消耗 $amount', onUndo: () async {
+        final undo = await actions.undoConsume(logId);
+        if (undo.isFailure && messenger.mounted) {
+          showToastOn(messenger, undo.errorMessage ?? '撤销失败');
+        }
+      });
+    } else {
+      showToastOn(messenger, '已记录 −$amount');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final v = widget.view;
+    final stock = v.stockByUnit[_unit]!;
+    final over = _qty > stock.remaining;
+    final effective = over ? stock.remaining : _qty;
+    final after = stock.remaining - effective;
+    final afterPercent = ExpiryHelper.remainingPercent(after, stock.initial);
+    final scheme = Theme.of(context).colorScheme;
+    return AppBottomSheet(
+      title: '记录消耗 · ${v.item.name}',
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (v.hasMixedUnits) ...[
+            const Text('消耗单位'),
             Wrap(
               spacing: 8,
-              runSpacing: 8,
+              runSpacing: 4,
               children: [
-                for (final preset in ['1', '0.5'])
-                  ChoiceChip(
-                    label: Text('−$preset $unit'),
-                    selected: qty.toString() == preset,
-                    onSelected: (_) => setState(() {
-                      qty = double.parse(preset);
-                      qtyCtrl.text = preset;
-                    }),
-                  ),
-                if (unit == 'ml')
-                  ChoiceChip(
-                    label: const Text('−15 ml'),
-                    selected: qty == 15,
-                    onSelected: (_) => setState(() {
-                      qty = 15;
-                      qtyCtrl.text = '15';
-                    }),
-                  ),
+                for (final unit in v.stockByUnit.keys)
+                  _choice(unit, _unit == unit, () {
+                    if (_unit == unit) return;
+                    setState(() {
+                      _unit = unit;
+                      _setAmount(1);
+                    });
+                  }),
               ],
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: qtyCtrl,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                labelText: '自定义用量（$unit）',
-                errorText: qty <= 0 ? '用量必须大于 0' : (over ? '超出剩余量，将按剩余封顶' : null),
-              ),
-              onChanged: (s) => setState(() => qty = double.tryParse(s) ?? 0),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: noteCtrl,
-              decoration: const InputDecoration(hintText: '备注（选填，如 −8 ml 估算）'),
-            ),
-            const SizedBox(height: 10),
-            Text('将写入：类型 消耗 · 来源 手动录入 · 位置快照 ${v.primaryBatch?.locationId == null ? '无' : '所在位置'}',
-                style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: Theme.of(context).extension<AppColors>()!.inkFaint)),
           ],
-        ),
-        actions: [
-          FilledButton(
-            onPressed: qty <= 0
-                ? null
-                : () async {
-                    final container = ProviderScope.containerOf(context);
-                    final actions = container.read(inventoryActionsProvider);
-                    // 清零会触发自动归档并关页，await 前缓存 messenger 保证反馈可见
-                    final messenger = ScaffoldMessenger.of(context);
-                    final result = await actions.consume(
-                      itemId: v.item.id,
-                      quantity: effective,
-                      source: LogSources.manual,
-                      note: noteCtrl.text.trim().isEmpty ? null : noteCtrl.text.trim(),
-                    );
-                    if (context.mounted) {
-                      Navigator.pop(context);
-                    }
-                    final receipt = result.dataOrNull;
-                    if (receipt != null) {
-                      final logId = receipt.logId;
-                      if (logId != null) {
-                        showUndoBarOn(messenger, '已消耗 ${Fmt.quantity(effective)} $unit',
-                            onUndo: () async {
-                          final undo = await actions.undoConsume(logId);
-                          if (undo.isFailure) {
-                            showToastOn(messenger, undo.errorMessage ?? '撤销失败');
-                          }
-                        });
-                      } else {
-                        showToastOn(messenger, '已记录 −${Fmt.quantity(effective)} $unit');
-                      }
-                    } else {
-                      showToastOn(
-                          messenger, result.errorMessage ?? '记录失败，请重试');
-                    }
-                  },
-            child: Text('确认消耗 −${Fmt.quantity(effective)} $unit'),
+          Row(
+            children: [
+              Expanded(
+                  child: Text('剩余 ${stock.label}',
+                      style: const TextStyle(
+                          fontSize: 12.5, fontWeight: FontWeight.w800))),
+              Text('扣减后 $afterPercent%',
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: scheme.onPrimaryContainer)),
+            ],
           ),
+          const SizedBox(height: 6),
+          Meter(value: afterPercent / 100),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final preset in <double>[1, 0.5, if (_unit == 'ml') 15])
+                _choice('−${Fmt.quantity(preset)} $_unit', _qty == preset,
+                    () => setState(() => _setAmount(preset))),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _qtyCtrl,
+            enabled: !_saving,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: '自定义用量（$_unit）',
+              errorText: _qty <= 0 ? '用量必须大于 0' : null,
+              helperText: over ? '超出剩余量，将按剩余封顶' : null,
+            ),
+            onChanged: (s) => setState(() {
+              final value = double.tryParse(s);
+              _qty = value != null && value.isFinite && value > 0 ? value : 0;
+              _error = null;
+            }),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _noteCtrl,
+            enabled: !_saving,
+            decoration: const InputDecoration(labelText: '备注（选填）'),
+          ),
+          const SizedBox(height: 10),
+          Text(
+              '扣减后剩余 ${Fmt.quantity(after)} $_unit',
+              style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context).extension<AppColors>()!.inkFaint)),
         ],
-      );
-    }),
-  );
+      ),
+      actions: [
+        if (_error != null)
+          Semantics(
+              liveRegion: true,
+              child: Text(_error!, style: TextStyle(color: scheme.error))),
+        FilledButton(
+          onPressed: _qty <= 0 || _saving ? null : () => _submit(effective),
+          child: Text(
+              _saving ? '记录中…' : '确认消耗 −${Fmt.quantity(effective)} $_unit'),
+        ),
+      ],
+    );
+  }
 }
 
 /// 「✓ 用完」二次确认（含告别语）。

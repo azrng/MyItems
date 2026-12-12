@@ -128,10 +128,7 @@ class NotificationService {
     final changed =
         lastName != null && (lastName != name || lastOffset != offset);
 
-    if (changed) {
-      await cancelAll();
-      await reschedule();
-    }
+    if (changed) await reschedule();
 
     // 记录本次指纹
     await readWriteSettings(
@@ -155,29 +152,6 @@ SummaryContent buildSummaryContent({
   required List<InventoryLog> recentLogs,
   required int warningDays,
 }) {
-  final byId = {for (final i in items) i.id: i};
-  var expiring = 0, expired = 0, dueToday = 0;
-  final urgentNames = <String>[];
-
-  for (final b in batches) {
-    final item = byId[b.itemId];
-    if (item == null || item.isArchived || !item.reminderEnabled) continue;
-    if (b.remainingQuantity <= 0) continue;
-    final eff = ExpiryHelper.effectiveExpiry(
-        expiryDate: b.expiryDate, openedAt: b.openedAt, openShelfLifeDays: b.openShelfLifeDays);
-    final d = ExpiryHelper.daysUntil(eff, forDay);
-    if (d < 0) {
-      expired++;
-    } else if (d == 0 || d == 1) {
-      expiring++;
-      dueToday++;
-      if (urgentNames.length < 3) urgentNames.add(item.name);
-    } else if (d <= warningDays) {
-      expiring++;
-      if (urgentNames.length < 3) urgentNames.add(item.name);
-    }
-  }
-
   final isSunday = forDay.weekday == DateTime.sunday;
   if (isSunday) {
     final weekAgo = forDay.subtract(const Duration(days: 7));
@@ -208,10 +182,43 @@ SummaryContent buildSummaryContent({
     );
   }
 
-  final head = dueToday > 0 ? '⚠️ $dueToday 件今天就到期' : '临期摘要';
+  final namesById = {
+    for (final item in items)
+      if (!item.isArchived && item.reminderEnabled) item.id: item.name,
+  };
+  final earliestDays = <String, int>{};
+  for (final batch in batches) {
+    if (batch.remainingQuantity <= 0 || !namesById.containsKey(batch.itemId)) {
+      continue;
+    }
+    final expiry = ExpiryHelper.effectiveExpiry(
+      expiryDate: batch.expiryDate,
+      openedAt: batch.openedAt,
+      openShelfLifeDays: batch.openShelfLifeDays,
+    );
+    if (expiry == null) continue;
+    final days = ExpiryHelper.daysUntil(expiry, forDay);
+    if (days > warningDays) continue;
+    final previous = earliestDays[batch.itemId];
+    if (previous == null || days < previous) earliestDays[batch.itemId] = days;
+  }
+
+  final byUrgency = earliestDays.entries.toList()
+    ..sort((a, b) => a.value.compareTo(b.value));
+  final urgentNames = byUrgency.map((e) => namesById[e.key]!).toSet().take(3);
+  final expired = earliestDays.values.where((days) => days < 0).length;
+  final expiring = earliestDays.length - expired;
+  final dueToday = earliestDays.values.where((days) => days == 0).length;
+  final dueTomorrow = earliestDays.values.where((days) => days == 1).length;
+  var head = '临期摘要';
+  if (dueToday > 0) {
+    head = '⚠️ $dueToday 件今天就到期';
+  } else if (dueTomorrow > 0) {
+    head = '⚠️ $dueTomorrow 件明天到期';
+  }
   final names = urgentNames.isEmpty ? '' : '：${urgentNames.join('、')}';
-  final body = '临期 $expiring 件 · 已过期 $expired 件$names（${Fmt.clock(
-          SettingDefaults.summaryHour, SettingDefaults.summaryMinute)} 提醒可在我的-提醒设置调整）';
+  final body = '临期 $expiring 件 · 已过期 $expired 件$names'
+      '（${Fmt.clock(forDay.hour, forDay.minute)} 提醒可在我的-提醒设置调整）';
   // 标题只承载强化信息，body 带明细
   return SummaryContent(head, body);
 }

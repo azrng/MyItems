@@ -58,11 +58,15 @@ class ThresholdChoices {
 
 /// 预置分类（requirement.md §3.9，共 8 个）
 class PresetCategories {
+  static const food = (name: '食品食材', icon: '🥕', description: '含生鲜 / 零食 / 冲调', colorKey: 'olive', sortOrder: 1);
+  static const cleaning = (name: '日用清洁', icon: '🧹', description: '洗衣 / 厨卫清洁用品', colorKey: 'teal', sortOrder: 2);
+  static const medicine = (name: '药品保健', icon: '💊', description: 'OTC / 维生素 / 医疗器械', colorKey: 'rose', sortOrder: 4);
+
   static const List<({String name, String icon, String description, String colorKey, int sortOrder})> all = [
-    (name: '食品食材', icon: '🥕', description: '含生鲜 / 零食 / 冲调', colorKey: 'olive', sortOrder: 1),
-    (name: '日用清洁', icon: '🧹', description: '洗衣 / 厨卫清洁用品', colorKey: 'teal', sortOrder: 2),
+    food,
+    cleaning,
     (name: '厨房小物', icon: '🍳', description: '保鲜袋 / 锡纸 / 百洁布', colorKey: 'gold', sortOrder: 3),
-    (name: '药品保健', icon: '💊', description: 'OTC / 维生素 / 医疗器械', colorKey: 'rose', sortOrder: 4),
+    medicine,
     (name: '美妆护肤', icon: '💄', description: '含开封后有效期追踪', colorKey: 'violet', sortOrder: 5),
     (name: '酒水饮料', icon: '🧃', description: '咖啡 / 茶 / 饮品囤货', colorKey: 'accent', sortOrder: 6),
     (name: '数码周边', icon: '🔌', description: '电池 / 数据线 / 存储卡', colorKey: 'ink', sortOrder: 7),
@@ -116,6 +120,11 @@ class LogSources {
 /// 归档筛选 chips（requirement.md §5.10）
 class ArchiveFilterChips {
   static const all = ['本月', '食品', '日化', '药品', '值得回购 ⭐'];
+  static const categories = {
+    '食品': PresetCategories.food,
+    '日化': PresetCategories.cleaning,
+    '药品': PresetCategories.medicine,
+  };
 }
 
 /// 撤销窗口（软删缓冲 / 消耗撤销，requirement.md §4.8 / §3.5）

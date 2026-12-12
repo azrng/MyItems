@@ -1,8 +1,21 @@
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/expiry_helper.dart';
+import '../../core/utils/formatters.dart';
 import '../../data/database/app_database.dart';
 
 /// 视图模型（纯数据组合，可独立测试；Provider 层负责喂料）。
+
+/// 同一种单位的在库批次才能合算余量与百分比。
+class UnitStock {
+  final String unit;
+  final double remaining;
+  final double initial;
+
+  const UnitStock(this.unit, this.remaining, this.initial);
+
+  int get percent => ExpiryHelper.remainingPercent(remaining, initial);
+  String get label => '${Fmt.quantity(remaining)} $unit';
+}
 
 /// 物品库 / 列表共用的物品聚合视图。
 class LibraryItemView {
@@ -10,9 +23,7 @@ class LibraryItemView {
   final Category? category;
   final List<Batch> activeBatches;
   final Batch? primaryBatch; // FIFO 首个批次（最早有效到期日）
-  final double totalRemaining;
-  final double totalInitial;
-  final int percent;
+  final Map<String, UnitStock> stockByUnit;
   final ExpiryStatus status;
   final DateTime? effectiveExpiry;
   final bool lowRemaining;
@@ -23,14 +34,24 @@ class LibraryItemView {
     required this.category,
     required this.activeBatches,
     required this.primaryBatch,
-    required this.totalRemaining,
-    required this.totalInitial,
-    required this.percent,
+    required this.stockByUnit,
     required this.status,
     required this.effectiveExpiry,
     required this.lowRemaining,
     required this.hasOpened,
   });
+
+  bool get hasMixedUnits => stockByUnit.length > 1;
+  UnitStock? get singleStock =>
+      hasMixedUnits ? null : stockByUnit.values.firstOrNull;
+  double? get totalRemaining => singleStock?.remaining;
+  double? get totalInitial => singleStock?.initial;
+  int? get percent => singleStock?.percent;
+  String get remainingLabel => stockByUnit.isEmpty
+      ? '0 件'
+      : stockByUnit.values.map((s) => s.label).join(' · ');
+  String get remainingWithPercents =>
+      stockByUnit.values.map((s) => '${s.label}（${s.percent}%）').join(' · ');
 }
 
 /// 临期专页条目。
@@ -95,8 +116,15 @@ class ViewComposer {
 
     active.sort((a, b) => key(a).compareTo(key(b)));
     final primary = active.isEmpty ? null : active.first;
-    final remaining = active.fold<double>(0, (s, b) => s + b.remainingQuantity);
-    final initial = active.fold<double>(0, (s, b) => s + b.initialQuantity);
+    final stockByUnit = <String, UnitStock>{};
+    for (final batch in active) {
+      final previous = stockByUnit[batch.unit];
+      stockByUnit[batch.unit] = UnitStock(
+        batch.unit,
+        (previous?.remaining ?? 0) + batch.remainingQuantity,
+        (previous?.initial ?? 0) + batch.initialQuantity,
+      );
+    }
     final eff = primary == null
         ? null
         : ExpiryHelper.effectiveExpiry(
@@ -108,13 +136,12 @@ class ViewComposer {
       category: category,
       activeBatches: active,
       primaryBatch: primary,
-      totalRemaining: remaining,
-      totalInitial: initial,
-      percent: ExpiryHelper.remainingPercent(remaining, initial),
+      stockByUnit: Map.unmodifiable(stockByUnit),
       status: ExpiryHelper.statusOf(
           effectiveExpiryDate: eff, now: now, warningDays: warningDays),
       effectiveExpiry: eff,
-      lowRemaining: ExpiryHelper.isLowRemaining(remaining, initial, lowRemainingPercent),
+      lowRemaining: stockByUnit.values.any((s) => ExpiryHelper.isLowRemaining(
+          s.remaining, s.initial, lowRemainingPercent)),
       hasOpened: active.any((b) => b.openedAt != null),
     );
   }
@@ -135,7 +162,7 @@ class ViewComposer {
 
   /// 消耗中心「正在消耗」行（IsConsumable=true、未归档、有余量）。
   static bool isConsuming(LibraryItemView v) =>
-      v.item.isConsumable && !v.item.isArchived && v.totalRemaining > 0;
+      v.item.isConsumable && !v.item.isArchived && v.activeBatches.isNotEmpty;
 
   /// 日分组时间线（§5.4 消耗记录）。
   static List<(DateTime day, List<LogView>)> groupByDay(

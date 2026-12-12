@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/formatters.dart';
 import '../database/app_database.dart';
+import '../models/consume_receipt.dart';
 import '../repositories/inventory_repository.dart';
 import 'image_service.dart';
 import 'seed_service.dart';
@@ -175,6 +176,7 @@ class BackupService {
         'id': l.id, 'itemId': l.itemId, 'batchId': l.batchId, 'type': l.type,
         'quantity': l.quantity, 'unit': l.unit, 'locationText': l.locationText,
         'source': l.source, 'note': l.note, 'createdAt': l.createdAt.toIso8601String(),
+        if (l.deductionsJson != null) 'deductions': jsonDecode(l.deductionsJson!),
       };
 
   Map<String, dynamic> _repurchaseJson(RepurchaseItem r) =>
@@ -520,6 +522,10 @@ class BackupService {
         locationText: Value(j['locationText'] as String?),
         source: Value((j['source'] as String?) ?? ''),
         note: Value(j['note'] as String?),
+        deductionsJson: Value(j['deductions'] == null
+            ? null
+            : jsonEncode(ConsumeReceipt.fromJson(j['deductions'],
+                quantity: (j['quantity'] as num).toDouble()).toJson())),
         createdAt: Value(_date(j['createdAt']) ?? DateTime.now()),
       );
 

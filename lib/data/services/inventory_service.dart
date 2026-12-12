@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:developer' as developer;
+
 import 'package:drift/drift.dart' hide Batch;
 
 import '../../core/constants/app_constants.dart';
@@ -5,6 +8,7 @@ import '../../core/utils/expiry_helper.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/result.dart';
 import '../database/app_database.dart';
+import '../models/consume_receipt.dart';
 import '../repositories/inventory_repository.dart';
 
 /// 库存业务编排（requirement.md §4 业务规则）。
@@ -128,79 +132,105 @@ class InventoryService {
     return list;
   }
 
-  /// 对物品 FIFO 扣减 qty（跨批次），写入 consume 流水，返回本次扣减明细与流水 id。
+  /// 指定批次只扣该批，否则按有效到期日扣同单位的批次，封顶至可用余量。
   Future<Result<({String logId, List<BatchDeduction> deductions})>> consumeFifo({
     required String itemId,
     required double quantity,
     required String source,
     String? note,
-  }) async {
-    if (quantity <= 0) return const Failure('扣减数量必须大于 0');
-    final now = DateTime.now();
-    final fifo = await activeBatchesFifo(itemId, now);
-    final inStock = fifo.fold<double>(0, (s, b) => s + b.remainingQuantity);
-    final capped = quantity > inStock ? inStock : quantity;
-    if (capped <= 0) return const Failure('没有可消耗的在库余量');
+    String? unit,
+    String? batchId,
+  }) =>
+      _consumeTransaction('消耗', () async {
+        if (!quantity.isFinite || quantity <= 0) return const Failure('扣减数量必须大于 0');
+        final now = DateTime.now();
+        final fifo = await activeBatchesFifo(itemId, now);
+        final candidates = fifo.where((b) => batchId == null || b.id == batchId);
+        final targetUnit = unit ?? candidates.firstOrNull?.unit;
+        var rest = quantity;
+        final deductions = <BatchDeduction>[];
+        for (final batch in candidates.where((b) => b.unit == targetUnit)) {
+          // 十进制数量逐批相减会产生浮点尾数，接近整批时按实际余量扣尽。
+          final stock = batch.remainingQuantity;
+          final take = stock - rest <= stock * 1e-15 ? stock : rest;
+          deductions.add(BatchDeduction(batch, take));
+          rest -= take;
+          if (rest <= quantity * 1e-15) break;
+        }
+        if (deductions.isEmpty) return const Failure('没有可消耗的在库余量');
+        final logId = await _recordConsumption(deductions, now,
+            source: source, note: note ?? _multiBatchNote(deductions, deductions.first.batch.unit));
+        return Success((logId: logId, deductions: deductions));
+      });
 
-    // FIFO 分配
-    var rest = capped;
-    final deductions = <BatchDeduction>[];
-    for (final b in fifo) {
-      if (rest <= 0) break;
-      final take = rest >= b.remainingQuantity ? b.remainingQuantity : rest;
-      deductions.add(BatchDeduction(b, take));
-      rest -= take;
+  // 在事务外转换错误，保证流水、余量、自动归档全部回滚后才通知界面。
+  Future<Result<T>> _consumeTransaction<T>(
+      String action, Future<Result<T>> Function() write) async {
+    try {
+      return await repo.transaction(write);
+    } on Exception catch (error, stack) {
+      developer.log('$action失败', name: 'InventoryService', error: error, stackTrace: stack);
+      return Failure('$action未能保存，请重试');
     }
+  }
+
+  Future<String> _recordConsumption(List<BatchDeduction> deductions, DateTime now,
+      {required String source, String? note}) async {
+    final first = deductions.first.batch;
     await repo.applyDeductions(deductions);
-    final first = fifo.first;
+    final archiveId = await _archiveItemWhenEmptied(first.itemId, now);
+    final receipt = ConsumeReceipt({for (final d in deductions) d.batch.id: d.amount}, archiveId);
     final logId = newId();
+    final locationText = await _consumptionLocationText(deductions);
     await repo.insertLogs([
       InventoryLogsCompanion.insert(
         id: logId,
-        itemId: itemId,
-        batchId: Value(deductions.first.batch.id),
+        itemId: first.itemId,
+        batchId: Value(first.id),
         type: LogTypes.consume,
-        quantity: capped,
+        quantity: deductions.fold<double>(0, (s, d) => s + d.amount),
         unit: first.unit,
-        locationText: const Value(null),
+        locationText: Value(locationText),
         source: source,
-        note: Value(note ?? _multiBatchNote(deductions, first.unit)),
+        note: Value(note),
+        deductionsJson: Value(jsonEncode(receipt.toJson())),
         createdAt: now,
       ),
     ]);
-    await _archiveItemWhenEmptied(itemId, now, consumeAt: now);
-    return Success((logId: logId, deductions: deductions));
+    return logId;
   }
 
-  /// 自动归档流水的留痕标记：undoConsume 只回滚带此标记的归档。
+  Future<String?> _consumptionLocationText(List<BatchDeduction> deductions) async {
+    final ids = deductions.map((d) => d.batch.locationId).whereType<String>().toSet();
+    if (ids.isEmpty) return null;
+    final locations = {for (final loc in await repo.getLocations()) loc.id: loc.name};
+    final names = ids.map((id) => locations[id]).whereType<String>().toSet();
+    return names.isEmpty ? null : '来自 ${names.join('、')}';
+  }
+
   static const _autoArchiveNote = '最后一批耗尽，自动并入归档';
 
-  /// 快捷消耗/校正把最后在库余量清零时，自动并入耗尽归档，
-  /// 避免物品既不在物品库也不在归档页（用户视角数据消失）。
-  /// 返回 true 表示本次触发了归档；undoConsume 依据此留痕回滚。
-  Future<bool> _archiveItemWhenEmptied(String itemId, DateTime now,
-      {required DateTime consumeAt}) async {
+  /// 耗尽时归档并返回归档流水号，使撤销仅删除这次产生的记录。
+  Future<String?> _archiveItemWhenEmptied(String itemId, DateTime now) async {
     final item = await repo.getItem(itemId);
-    if (item == null || item.isArchived) return false;
+    if (item == null || item.isArchived) return null;
     final batches = await repo.getBatchesOfItems([itemId]);
-    if (batches.any((b) => b.remainingQuantity > 0)) return false;
-    final firstUnit = batches.isEmpty ? '件' : batches.first.unit;
+    if (batches.any((b) => b.remainingQuantity > 0)) return null;
+    final archiveId = newId();
     await repo.insertLogs([
       InventoryLogsCompanion.insert(
-        id: newId(),
+        id: archiveId,
         itemId: itemId,
-        batchId: const Value(null),
         type: LogTypes.archive,
         quantity: 0,
-        unit: firstUnit,
-        locationText: const Value(null),
+        unit: batches.firstOrNull?.unit ?? '件',
         source: LogSources.quickConsume,
         note: const Value(_autoArchiveNote),
-        createdAt: consumeAt,
+        createdAt: now,
       ),
     ]);
     await repo.markArchived(itemId, true, at: now);
-    return true;
+    return archiveId;
   }
 
   static String? _multiBatchNote(List<BatchDeduction> ds, String unit) {
@@ -208,79 +238,91 @@ class InventoryService {
     return '跨 ${ds.length} 个批次扣减（FIFO），共 ${Fmt.quantity(ds.fold<double>(0, (s, d) => s + d.amount))} $unit';
   }
 
-  /// 撤销最近一笔消耗（§3.5：物理删除流水并还原批次余量，仅 5 秒窗口内可用）。
-  /// 若该笔消耗把最后余量扣尽并触发了自动归档，一并回滚归档状态。
-  Future<Result<void>> undoConsume(String logId) async {
-    final logs = await repo.getLogs(limit: 500);
-    final log = logs.where((l) => l.id == logId).firstOrNull;
-    if (log == null || log.type != LogTypes.consume) return const Failure('该流水不可撤销');
-    if (log.batchId != null) {
-      final batch = await repo.getBatch(log.batchId!);
-      if (batch != null) {
-        await repo.updateBatch(BatchesCompanion(
-          id: Value(batch.id),
-          remainingQuantity: Value(batch.remainingQuantity + log.quantity),
-        ));
-      }
-    }
-    await repo.deleteLog(logId);
-    await _undoAutoArchiveIfMine(log.itemId, log.createdAt);
-    return const Success(null);
-  }
+  /// 撤销条按流水号恢复逐批扣量。该消耗触发的归档流水随之移除。
+  Future<Result<void>> undoConsume(String logId) => _consumeTransaction('撤销', () async {
+        final log = await repo.getLog(logId);
+        if (log == null || log.type != LogTypes.consume) return const Failure('该流水不可撤销');
+        // 升级前的流水只保留首批 ID，无法从总量反推出原始分配。
+        final raw = log.deductionsJson;
+        if (raw == null) return const Failure('该流水缺少扣减明细，请使用余量校正');
+        final receipt = ConsumeReceipt.fromJson(jsonDecode(raw), quantity: log.quantity);
+        final item = await repo.getItem(log.itemId);
+        if (item == null) return const Failure('物品已删除，无法撤销');
+        final archiveId = receipt.archiveLogId;
+        if (archiveId != null) {
+          final archive = await repo.getLog(archiveId);
+          if (archive == null ||
+              archive.itemId != item.id ||
+              archive.type != LogTypes.archive ||
+              archive.note != _autoArchiveNote) {
+            return const Failure('归档记录已变化，无法撤销');
+          }
+        }
+        if (item.isArchived) {
+          final latest = await repo.getLatestLogOfType(item.id, LogTypes.archive);
+          if (archiveId == null || latest?.id != archiveId) {
+            return const Failure('物品已另行归档，无法撤销该笔消耗');
+          }
+        }
 
-  /// 自动归档回滚：物品已归档、归档流水带自动标记且晚于被撤销的消耗时，
-  /// 删除该归档流水并恢复在库状态。
-  Future<void> _undoAutoArchiveIfMine(String itemId, DateTime consumeAt) async {
-    final item = await repo.getItem(itemId);
-    if (item == null || !item.isArchived) return;
-    final logs = await repo.getLogs(limit: 500);
-    final autoArchive = logs
-        .where((l) =>
-            l.itemId == itemId &&
-            l.type == LogTypes.archive &&
-            l.note == _autoArchiveNote &&
-            !l.createdAt.isBefore(consumeAt))
-        .firstOrNull;
-    if (autoArchive == null) return;
-    await repo.deleteLog(autoArchive.id);
-    await repo.markArchived(itemId, false);
-  }
+        final batches = {
+          for (final b in await repo.getBatchesOfItems([item.id])) b.id: b
+        };
+        final updates = <BatchesCompanion>[];
+        for (final entry in receipt.amounts.entries) {
+          final batch = batches[entry.key];
+          if (batch == null || batch.unit != log.unit) return const Failure('原批次已变化，无法撤销');
+          updates.add(BatchesCompanion(
+            id: Value(batch.id),
+            remainingQuantity: Value(batch.remainingQuantity + entry.value),
+          ));
+        }
+        for (final update in updates) {
+          await repo.updateBatch(update);
+        }
+        await repo.deleteLog(logId);
+        if (archiveId != null) await repo.deleteLog(archiveId);
+        if (item.isArchived) await repo.markArchived(item.id, false);
+        return const Success(null);
+      });
 
   // ================= 用完归档（§4.3 / §4.4） =================
 
   /// 「✓ 用完」确认后：余量清零 + archive 流水 + 物品归档。返回告别语陪伴天数。
-  Future<Result<int>> finishAndArchive({required String itemId}) async {
-    final now = DateTime.now();
-    final item = await repo.getItem(itemId);
-    if (item == null) return const Failure('物品不存在');
-    final batches = await repo.getBatchesOfItems([itemId]);
-    final active = batches.where((b) => b.remainingQuantity > 0).toList();
-    if (active.isNotEmpty) {
-      await repo.applyDeductions(
-          active.map((b) => BatchDeduction(b, b.remainingQuantity)).toList());
-    }
-    final firstUnit = batches.isEmpty ? '件' : batches.first.unit;
-    final location = item.lastLocationId == null
-        ? null
-        : await repo.getLocation(item.lastLocationId!);
-    await repo.insertLogs([
-      InventoryLogsCompanion.insert(
-        id: newId(),
-        itemId: itemId,
-        batchId: const Value(null),
-        type: LogTypes.archive,
-        quantity: 0,
-        unit: firstUnit,
-        locationText: Value(location == null ? null : '来自 ${location.name}'),
-        source: LogSources.manual,
-        note: const Value(null),
-        createdAt: now,
-      ),
-    ]);
-    await repo.markArchived(itemId, true, at: now);
-    final days = now.difference(item.createdAt).inDays;
-    return Success(days < 0 ? 0 : days);
-  }
+  Future<Result<int>> finishAndArchive({required String itemId}) =>
+      _consumeTransaction('归档', () async {
+        final now = DateTime.now();
+        final item = await repo.getItem(itemId);
+        if (item == null) return const Failure('物品不存在');
+        final days = (item.archivedAt ?? now).difference(item.createdAt).inDays;
+        final result = Success(days < 0 ? 0 : days);
+        if (item.isArchived) return result;
+        final batches = await repo.getBatchesOfItems([itemId]);
+        final active = batches.where((b) => b.remainingQuantity > 0).toList();
+        if (active.isNotEmpty) {
+          await repo
+              .applyDeductions(active.map((b) => BatchDeduction(b, b.remainingQuantity)).toList());
+        }
+        final firstUnit = batches.isEmpty ? '件' : batches.first.unit;
+        final location =
+            item.lastLocationId == null ? null : await repo.getLocation(item.lastLocationId!);
+        await repo.insertLogs([
+          InventoryLogsCompanion.insert(
+            id: newId(),
+            itemId: itemId,
+            batchId: const Value(null),
+            type: LogTypes.archive,
+            quantity: 0,
+            unit: firstUnit,
+            locationText: Value(location == null ? null : '来自 ${location.name}'),
+            source: LogSources.manual,
+            note: const Value(null),
+            createdAt: now,
+          ),
+        ]);
+        await repo.markArchived(itemId, true, at: now);
+        return result;
+      });
 
   /// 「不要了，标记用完并入归档」（过期处置引导，§5.13）。
   Future<Result<int>> discardAndArchive({required String itemId}) =>
@@ -291,33 +333,20 @@ class InventoryService {
   /// 返回 (流水 id, 实际清零量)，供撤销条与 toast 文案。
   Future<Result<({String? logId, double qty})>> finishBatch({
     required String batchId,
-  }) async {
-    final batch = await repo.getBatch(batchId);
-    if (batch == null) return const Failure('批次不存在');
-    final qty = batch.remainingQuantity;
-    String? logId;
-    if (qty > 0) {
-      logId = newId();
-      await repo.applyDeductions([BatchDeduction(batch, qty)]);
-      await repo.insertLogs([
-        InventoryLogsCompanion.insert(
-          id: logId,
-          itemId: batch.itemId,
-          batchId: Value(batchId),
-          type: LogTypes.consume,
-          quantity: qty,
-          unit: batch.unit,
-          locationText: const Value(null),
-          source: LogSources.quickConsume,
-          note: Value('批次 #${batch.batchLabel} 标记用完'),
-          createdAt: DateTime.now(),
-        ),
-      ]);
-    }
-    await _archiveItemWhenEmptied(batch.itemId, DateTime.now(),
-        consumeAt: DateTime.now());
-    return Success((logId: logId, qty: qty));
-  }
+  }) =>
+      _consumeTransaction('批次用完', () async {
+        final batch = await repo.getBatch(batchId);
+        if (batch == null) return const Failure('批次不存在');
+        final qty = batch.remainingQuantity;
+        final now = DateTime.now();
+        if (qty <= 0) {
+          await _archiveItemWhenEmptied(batch.itemId, now);
+          return const Success((logId: null, qty: 0.0));
+        }
+        final logId = await _recordConsumption([BatchDeduction(batch, qty)], now,
+            source: LogSources.quickConsume, note: '批次 #${batch.batchLabel} 标记用完');
+        return Success((logId: logId, qty: qty));
+      });
 
   /// 删除指定批次（§5.13）：物理删除 + 流水留痕；
   /// 物品因此无任何批次时自动归档，避免物品在库/归档两不沾。
@@ -339,8 +368,7 @@ class InventoryService {
         createdAt: DateTime.now(),
       ),
     ]);
-    await _archiveItemWhenEmptied(batch.itemId, DateTime.now(),
-        consumeAt: DateTime.now());
+    await _archiveItemWhenEmptied(batch.itemId, DateTime.now());
     return const Success(null);
   }
 
@@ -423,8 +451,7 @@ class InventoryService {
       ),
     ]);
     if (newValue == 0) {
-      await _archiveItemWhenEmptied(batch.itemId, DateTime.now(),
-          consumeAt: DateTime.now());
+      await _archiveItemWhenEmptied(batch.itemId, DateTime.now());
     }
     return const Success(null);
   }
@@ -563,10 +590,8 @@ class InventoryService {
       notes: Value(notes?.trim()),
       purchasePrice: Value(purchasePrice),
       purchaseDate: Value(purchaseDate),
+      imagePath: imagePath == null ? const Value.absent() : Value(imagePath),
     ));
-    if (imagePath != null) {
-      await repo.setImagePath(batchId, imagePath);
-    }
     return const Success(null);
   }
 

@@ -6,7 +6,7 @@ import '../../core/utils/formatters.dart';
 
 /// 物品图片生命周期（requirement.md §4.10）。
 /// 压缩由 image_picker(maxWidth/maxHeight/imageQuality) 在采集时完成；
-/// 这里负责入库存放、更换覆盖与孤儿清理（备份成功后 / 冷启动兜底）。
+/// 这里负责新文件入库和无引用图片清理。
 class ImageService {
   final Directory imagesDir;
   ImageService(this.imagesDir);
@@ -19,19 +19,16 @@ class ImageService {
   Future<String?> importPicked(String? pickedPath) async {
     if (pickedPath == null) return null;
     await ensureDir();
-    final name = '${newId().substring(0, 8)}${p.extension(pickedPath)}';
-    await File(pickedPath).copy(p.join(imagesDir.path, name));
-    return name;
-  }
-
-  /// 更换照片：先覆盖旧文件再更新引用，不留双份。
-  Future<String?> replacePicked(String? pickedPath, String? oldName) async {
-    final newName = await importPicked(pickedPath);
-    if (oldName != null && oldName.isNotEmpty && newName != null) {
-      final old = File(p.join(imagesDir.path, oldName));
-      if (await old.exists()) await old.delete();
+    final name = '${newId()}${p.extension(pickedPath)}';
+    final target = File(p.join(imagesDir.path, name));
+    await target.create(exclusive: true);
+    try {
+      await File(pickedPath).copy(target.path);
+      return name;
+    } catch (_) {
+      if (await target.exists()) await target.delete();
+      rethrow;
     }
-    return newName ?? oldName;
   }
 
   File? resolve(String? name) {

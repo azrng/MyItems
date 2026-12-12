@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,9 +68,10 @@ class MemoryRepo extends Fake implements InventoryRepository {
   final removed = <String>[];
   @override
   Future<Item?> getItem(String id) async => id == milk.id ? milk : null;
+  Batch storedBatch = batch;
   @override
   Future<List<Batch>> getBatchesOfItems(List<String> ids) async =>
-      ids.contains(milk.id) ? [batch] : [];
+      ids.contains(milk.id) ? [storedBatch] : [];
   @override
   Future<String?> getSetting(String key) async => settings[key];
   @override
@@ -88,6 +90,7 @@ class RecordedActions extends Fake implements InventoryActions {
   int saves = 0;
   bool succeed = false;
   String? attachedTo;
+  DateTime? savedExpiry;
   final deleted = <String>[];
   final undone = <String>[];
   @override
@@ -123,6 +126,7 @@ class RecordedActions extends Fake implements InventoryActions {
   }) async {
     saves++;
     attachedTo = existingItemId;
+    savedExpiry = expiryDate;
     return succeed ? Success<Item>(milk) : const Failure<Item>('测试写入失败');
   }
 }
@@ -266,12 +270,16 @@ void main() {
   });
 
   testWidgets('回购预填所选物品，成功后保留其他草稿', (tester) async {
-    final repo = MemoryRepo()..settings[SettingKeys.draft] = draft('红茶草稿');
-    await editor(tester, repo, RecordedActions()..succeed = true,
-        repurchase: true);
+    final repo = MemoryRepo()
+      ..settings[SettingKeys.draft] = draft('红茶草稿')
+      ..storedBatch = batch.copyWith(expiryDate: Value(DateTime(2020, 1, 15)));
+    final actions = RecordedActions()..succeed = true;
+    await editor(tester, repo, actions, repurchase: true);
     expect(find.text('牛奶'), findsOneWidget);
     await tester.tap(find.text('加入库存'));
     await tester.pumpAndSettle();
+    expect(actions.saves, 1);
+    expect(actions.savedExpiry, isNull);
     expect(repo.settings[SettingKeys.draft], draft('红茶草稿'));
   });
 

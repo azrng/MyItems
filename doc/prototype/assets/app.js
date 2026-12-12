@@ -120,11 +120,17 @@
       var d=new Date(),p=function(x){return String(x).padStart(2,'0')};
       return p(d.getHours())+':'+p(d.getMinutes());
     }
-    function rowCtx(row){
+    function stocksOf(row){
+      var stocks=$$('[data-stock]',row);
+      return stocks.length?stocks:[row];
+    }
+    function rowCtx(row,stock){
+      var stocks=stocksOf(row);
+      stock=stock||stocks.find(function(s){return +s.dataset.left>0})||stocks[0];
       var icon=row.querySelector('.remini');
       var m=(icon.getAttribute('style')||'').match(/--[a-z]+-soft/);
-      return {name:row.dataset.name,unit:row.dataset.unit,init:+row.dataset.init,
-        left:+row.dataset.left,fine:+row.dataset.fine||1,loc:row.dataset.loc,
+      return {name:row.dataset.name,stock:stock,unit:stock.dataset.unit,init:+stock.dataset.init,
+        left:+stock.dataset.left,fine:+stock.dataset.fine||1,loc:row.dataset.loc,
         emoji:icon.textContent.trim(),soft:m?m[0]:'--accent-soft'};
     }
 
@@ -156,20 +162,27 @@
     }
 
     /* -- 记一笔消耗（更新行状态 + 写流水 + 更新今日卡） -- */
-    function recordConsume(row,amt,source,note){
-      var c=rowCtx(row),clamped=amt>=c.left;
-      var left=Math.max(0,Math.round((c.left-amt)*100)/100);
-      row.dataset.left=left;
+    function recordConsume(row,requested,source,note,stock){
+      var c=rowCtx(row,stock),amt=Math.min(c.left,requested);
+      if(!(amt>0))return;
+      var left=Math.round((c.left-amt)*100)/100;
+      c.stock.dataset.left=left;
       var pct=left>0?Math.max(1,Math.round(left/c.init*100)):0;
-      row.querySelector('.pct').textContent='剩 '+pct+'%';
-      row.querySelector('.meter i').style.width=pct+'%';
-      if(pct>0&&pct<=25)rowLowTag(row);
-      var badgeUnit=(c.unit==='ml'||c.unit==='g')?c.unit:'';
+      if(c.stock===row){
+        row.querySelector('.pct').textContent='剩 '+pct+'%';
+        row.querySelector('.meter i').style.width=pct+'%';
+        if(pct>0&&pct<=25)rowLowTag(row);
+      }else{
+        c.stock.textContent=fmt(left)+' '+c.unit+'（'+pct+'%）';
+        c.stock.hidden=left===0;
+        var next=rowCtx(row),quick=row.querySelector('.consume-one');
+        quick.textContent='−1 '+next.unit;
+        quick.disabled=next.left<=0;
+      }
       prependLog(c,{title:c.name+' −'+fmt(amt)+' '+c.unit,cls:'out',
-        amt:'−'+fmt(amt)+badgeUnit,note:source==='手动录入'?note:''});
+        amt:'−'+fmt(amt)+' '+c.unit,note:source==='手动录入'?note:''});
       bumpToday();
-      showToast(left<=0?'已清至 0 · 点「✓」完成用完归档 🗄️'
-        :'已记录 '+c.name+' −'+fmt(amt)+badgeUnit+'，详见「消耗记录」📉');
+      showToast('已消耗 '+fmt(amt)+' '+c.unit+' · '+c.name);
     }
 
     /* -- 快捷 −N：等效 −1 步长，来源=快捷消耗 -- */
@@ -192,8 +205,10 @@
             row.innerHTML='<div style="text-align:center;color:var(--ink-faint);font-weight:800;font-size:12px;padding:6px">🗄️ 已移入耗尽归档</div>';
             row.style.opacity='1';row.style.transform='none';
           },380);
-          prependLog(c,{title:name+' 用完归档',cls:'arch',amt:'🗄️',
-            note:'累计消耗 '+fmt(c.init-c.left)+' '+c.unit});
+          var used=stocksOf(row).map(function(s){
+            return fmt(+s.dataset.init- +s.dataset.left)+' '+s.dataset.unit;
+          });
+          prependLog(c,{title:name+' 用完归档',cls:'arch',amt:'🗄️',note:'累计消耗 '+used.join(' · ')});
           showToast('「'+name+'」已归档，去「耗尽归档」看看吧 🗄️');
         });
       };
@@ -216,20 +231,22 @@
       if(clamped)amt=cur.left;
       var after=Math.max(0,Math.round((cur.left-amt)*100)/100);
       var afterPct=cur.init>0?Math.round(after/cur.init*100):0;
+      recSheet.querySelector('#rsMeterFill').style.width=afterPct+'%';
+      recSheet.querySelector('#rsOk').disabled=amt<=0;
       recSheet.querySelector('#rsPrevAmt').textContent='−'+fmt(amt)+' '+cur.unit;
-      recSheet.querySelector('#rsPrevAfter').textContent=after<=0?'剩余 → 用完 🙂'
+      recSheet.querySelector('#rsPrevAfter').textContent=after<=0?'剩余 → 0 '+cur.unit+'（0%）'
         :'剩余 → '+fmt(after)+' '+cur.unit+'（'+afterPct+'%）';
       var src=recSheet.querySelector('#rsSrc');
       src.classList.toggle('warn',clamped);
       src.textContent=clamped
-        ?'⚠️ 超过当前剩余量，将按剩余全部记录；只想清零也可以直接用行上的「✓」。'
+        ?'⚠️ 超过当前单位的剩余量，将按 '+fmt(cur.left)+' '+cur.unit+' 记录。'
         :'📋 将写入库存流水：类型 消耗 · 来源 手动录入 · 位置快照 来自 '+cur.loc;
     }
     function currentAmt(){
       if(!cur)return 0;
       if(cur.custom){
         var v=parseFloat(rsNum.value);
-        return isNaN(v)||v<=0?cur.fine:Math.round(v*100)/100;
+        return !Number.isFinite(v)||v<=0?0:Math.round(v*100)/100;
       }
       var chip=rsChips.querySelector('.on:not([data-custom])');
       return chip?+chip.dataset.amt:cur.presets[0];
@@ -242,19 +259,32 @@
       if(cur.custom){rsNum.value=fmt(cur.fine);try{rsNum.focus()}catch(_){}}
       renderPreview();
     }
-    function openRec(row){
-      cur=rowCtx(row);cur.row=row;cur.custom=false;
+    function openRec(row,stock){
+      if(!row.querySelector('.remini'))return;
+      cur=rowCtx(row,stock);
+      if(cur.left<=0){cur=null;showToast('没有可消耗的在库余量');return;}
+      cur.row=row;cur.custom=false;
+      var units=stocksOf(row).filter(function(s){return +s.dataset.left>0});
+      var unitButtons=recSheet.querySelector('#rsUnits');
+      unitButtons.replaceChildren();
+      recSheet.querySelector('#rsUnitField').hidden=units.length<=1;
+      if(units.length>1)units.forEach(function(s){
+        var b=document.createElement('button');
+        b.type='button';b.className='chip'+(s===cur.stock?' on':'');
+        b.textContent=s.dataset.unit;b.setAttribute('aria-pressed',String(s===cur.stock));
+        b.onclick=function(){if(s!==cur.stock)openRec(row,s)};
+        unitButtons.appendChild(b);
+      });
       var icon=recSheet.querySelector('#rsIcon');
       icon.textContent=cur.emoji;
       icon.setAttribute('style','background:var('+cur.soft+')');
       recSheet.querySelector('#rsName').textContent=cur.name;
       var pct=cur.init>0?Math.round(cur.left/cur.init*100):0;
       recSheet.querySelector('#rsMeta').textContent='剩余 '+fmt(cur.left)+' / 共 '+fmt(cur.init)+' '+cur.unit+' · '+pct+'%';
-      recSheet.querySelector('#rsMeterFill').style.width=pct+'%';
       recSheet.querySelector('#rsUnit').textContent=cur.unit;
       recSheet.querySelector('#rsHint').textContent='步进精度 '+fmt(cur.fine)+' '+cur.unit+'，支持小数估算（如 −8 ml）；写完即出现在「消耗记录」。';
       rsChips.innerHTML='';
-      cur.presets=String(row.dataset.presets||'1').split('|').map(Number).filter(function(n){return n>0});
+      cur.presets=String(cur.stock.dataset.presets||'1').split('|').map(Number).filter(function(n){return n>0});
       cur.presets.forEach(function(p,i){
         var b=document.createElement('button');
         b.type='button';b.className='chip'+(i===0?' on':'');
@@ -267,7 +297,7 @@
       cb.onclick=function(){selChip(cb)};
       rsChips.appendChild(cb);
       rsCustom.classList.remove('on');rsNum.value=fmt(cur.presets[0]);
-      recSheet.querySelector('#rsNote').value='';
+      if(!stock)recSheet.querySelector('#rsNote').value='';
       renderPreview();
       recMask.classList.add('on');recSheet.classList.add('on');
     }
@@ -282,11 +312,11 @@
     rsNum.addEventListener('input',renderPreview);
     recSheet.querySelector('#rsOk').onclick=function(){
       if(!cur)return;
-      var amt=currentAmt(),row=cur.row,clamped=amt>=rowCtx(row).left;
+      var amt=currentAmt(),row=cur.row,stock=cur.stock;
       if(amt<=0){showToast('用量要大于 0 才能记录哦 ✏️');return;}
       var note=recSheet.querySelector('#rsNote').value.trim();
       closeRec();
-      recordConsume(row,clamped?rowCtx(row).left:amt,'手动录入',note);
+      recordConsume(row,amt,'手动录入',note,stock);
     };
     $$('.con-row').forEach(function(row){
       row.style.cursor='pointer';

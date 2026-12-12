@@ -2225,6 +2225,12 @@ class $InventoryLogsTable extends InventoryLogs
   late final GeneratedColumn<String> note = GeneratedColumn<String>(
       'note', aliasedName, true,
       type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _deductionsJsonMeta =
+      const VerificationMeta('deductionsJson');
+  @override
+  late final GeneratedColumn<String> deductionsJson = GeneratedColumn<String>(
+      'deductions_json', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   static const VerificationMeta _createdAtMeta =
       const VerificationMeta('createdAt');
   @override
@@ -2242,6 +2248,7 @@ class $InventoryLogsTable extends InventoryLogs
         locationText,
         source,
         note,
+        deductionsJson,
         createdAt
       ];
   @override
@@ -2303,6 +2310,12 @@ class $InventoryLogsTable extends InventoryLogs
       context.handle(
           _noteMeta, note.isAcceptableOrUnknown(data['note']!, _noteMeta));
     }
+    if (data.containsKey('deductions_json')) {
+      context.handle(
+          _deductionsJsonMeta,
+          deductionsJson.isAcceptableOrUnknown(
+              data['deductions_json']!, _deductionsJsonMeta));
+    }
     if (data.containsKey('created_at')) {
       context.handle(_createdAtMeta,
           createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
@@ -2336,6 +2349,8 @@ class $InventoryLogsTable extends InventoryLogs
           .read(DriftSqlType.string, data['${effectivePrefix}source'])!,
       note: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}note']),
+      deductionsJson: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}deductions_json']),
       createdAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
     );
@@ -2357,6 +2372,9 @@ class InventoryLog extends DataClass implements Insertable<InventoryLog> {
   final String? locationText;
   final String source;
   final String? note;
+
+  /// 本次消耗的批次扣量及其触发的归档流水号，供精确撤销。
+  final String? deductionsJson;
   final DateTime createdAt;
   const InventoryLog(
       {required this.id,
@@ -2368,6 +2386,7 @@ class InventoryLog extends DataClass implements Insertable<InventoryLog> {
       this.locationText,
       required this.source,
       this.note,
+      this.deductionsJson,
       required this.createdAt});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2386,6 +2405,9 @@ class InventoryLog extends DataClass implements Insertable<InventoryLog> {
     map['source'] = Variable<String>(source);
     if (!nullToAbsent || note != null) {
       map['note'] = Variable<String>(note);
+    }
+    if (!nullToAbsent || deductionsJson != null) {
+      map['deductions_json'] = Variable<String>(deductionsJson);
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     return map;
@@ -2406,6 +2428,9 @@ class InventoryLog extends DataClass implements Insertable<InventoryLog> {
           : Value(locationText),
       source: Value(source),
       note: note == null && nullToAbsent ? const Value.absent() : Value(note),
+      deductionsJson: deductionsJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deductionsJson),
       createdAt: Value(createdAt),
     );
   }
@@ -2423,6 +2448,7 @@ class InventoryLog extends DataClass implements Insertable<InventoryLog> {
       locationText: serializer.fromJson<String?>(json['locationText']),
       source: serializer.fromJson<String>(json['source']),
       note: serializer.fromJson<String?>(json['note']),
+      deductionsJson: serializer.fromJson<String?>(json['deductionsJson']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
     );
   }
@@ -2439,6 +2465,7 @@ class InventoryLog extends DataClass implements Insertable<InventoryLog> {
       'locationText': serializer.toJson<String?>(locationText),
       'source': serializer.toJson<String>(source),
       'note': serializer.toJson<String?>(note),
+      'deductionsJson': serializer.toJson<String?>(deductionsJson),
       'createdAt': serializer.toJson<DateTime>(createdAt),
     };
   }
@@ -2453,6 +2480,7 @@ class InventoryLog extends DataClass implements Insertable<InventoryLog> {
           Value<String?> locationText = const Value.absent(),
           String? source,
           Value<String?> note = const Value.absent(),
+          Value<String?> deductionsJson = const Value.absent(),
           DateTime? createdAt}) =>
       InventoryLog(
         id: id ?? this.id,
@@ -2465,6 +2493,8 @@ class InventoryLog extends DataClass implements Insertable<InventoryLog> {
             locationText.present ? locationText.value : this.locationText,
         source: source ?? this.source,
         note: note.present ? note.value : this.note,
+        deductionsJson:
+            deductionsJson.present ? deductionsJson.value : this.deductionsJson,
         createdAt: createdAt ?? this.createdAt,
       );
   InventoryLog copyWithCompanion(InventoryLogsCompanion data) {
@@ -2480,6 +2510,9 @@ class InventoryLog extends DataClass implements Insertable<InventoryLog> {
           : this.locationText,
       source: data.source.present ? data.source.value : this.source,
       note: data.note.present ? data.note.value : this.note,
+      deductionsJson: data.deductionsJson.present
+          ? data.deductionsJson.value
+          : this.deductionsJson,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -2496,6 +2529,7 @@ class InventoryLog extends DataClass implements Insertable<InventoryLog> {
           ..write('locationText: $locationText, ')
           ..write('source: $source, ')
           ..write('note: $note, ')
+          ..write('deductionsJson: $deductionsJson, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
@@ -2503,7 +2537,7 @@ class InventoryLog extends DataClass implements Insertable<InventoryLog> {
 
   @override
   int get hashCode => Object.hash(id, itemId, batchId, type, quantity, unit,
-      locationText, source, note, createdAt);
+      locationText, source, note, deductionsJson, createdAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2517,6 +2551,7 @@ class InventoryLog extends DataClass implements Insertable<InventoryLog> {
           other.locationText == this.locationText &&
           other.source == this.source &&
           other.note == this.note &&
+          other.deductionsJson == this.deductionsJson &&
           other.createdAt == this.createdAt);
 }
 
@@ -2530,6 +2565,7 @@ class InventoryLogsCompanion extends UpdateCompanion<InventoryLog> {
   final Value<String?> locationText;
   final Value<String> source;
   final Value<String?> note;
+  final Value<String?> deductionsJson;
   final Value<DateTime> createdAt;
   final Value<int> rowid;
   const InventoryLogsCompanion({
@@ -2542,6 +2578,7 @@ class InventoryLogsCompanion extends UpdateCompanion<InventoryLog> {
     this.locationText = const Value.absent(),
     this.source = const Value.absent(),
     this.note = const Value.absent(),
+    this.deductionsJson = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -2555,6 +2592,7 @@ class InventoryLogsCompanion extends UpdateCompanion<InventoryLog> {
     this.locationText = const Value.absent(),
     required String source,
     this.note = const Value.absent(),
+    this.deductionsJson = const Value.absent(),
     required DateTime createdAt,
     this.rowid = const Value.absent(),
   })  : id = Value(id),
@@ -2574,6 +2612,7 @@ class InventoryLogsCompanion extends UpdateCompanion<InventoryLog> {
     Expression<String>? locationText,
     Expression<String>? source,
     Expression<String>? note,
+    Expression<String>? deductionsJson,
     Expression<DateTime>? createdAt,
     Expression<int>? rowid,
   }) {
@@ -2587,6 +2626,7 @@ class InventoryLogsCompanion extends UpdateCompanion<InventoryLog> {
       if (locationText != null) 'location_text': locationText,
       if (source != null) 'source': source,
       if (note != null) 'note': note,
+      if (deductionsJson != null) 'deductions_json': deductionsJson,
       if (createdAt != null) 'created_at': createdAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -2602,6 +2642,7 @@ class InventoryLogsCompanion extends UpdateCompanion<InventoryLog> {
       Value<String?>? locationText,
       Value<String>? source,
       Value<String?>? note,
+      Value<String?>? deductionsJson,
       Value<DateTime>? createdAt,
       Value<int>? rowid}) {
     return InventoryLogsCompanion(
@@ -2614,6 +2655,7 @@ class InventoryLogsCompanion extends UpdateCompanion<InventoryLog> {
       locationText: locationText ?? this.locationText,
       source: source ?? this.source,
       note: note ?? this.note,
+      deductionsJson: deductionsJson ?? this.deductionsJson,
       createdAt: createdAt ?? this.createdAt,
       rowid: rowid ?? this.rowid,
     );
@@ -2649,6 +2691,9 @@ class InventoryLogsCompanion extends UpdateCompanion<InventoryLog> {
     if (note.present) {
       map['note'] = Variable<String>(note.value);
     }
+    if (deductionsJson.present) {
+      map['deductions_json'] = Variable<String>(deductionsJson.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -2670,6 +2715,7 @@ class InventoryLogsCompanion extends UpdateCompanion<InventoryLog> {
           ..write('locationText: $locationText, ')
           ..write('source: $source, ')
           ..write('note: $note, ')
+          ..write('deductionsJson: $deductionsJson, ')
           ..write('createdAt: $createdAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -4108,6 +4154,7 @@ typedef $$InventoryLogsTableCreateCompanionBuilder = InventoryLogsCompanion
   Value<String?> locationText,
   required String source,
   Value<String?> note,
+  Value<String?> deductionsJson,
   required DateTime createdAt,
   Value<int> rowid,
 });
@@ -4122,6 +4169,7 @@ typedef $$InventoryLogsTableUpdateCompanionBuilder = InventoryLogsCompanion
   Value<String?> locationText,
   Value<String> source,
   Value<String?> note,
+  Value<String?> deductionsJson,
   Value<DateTime> createdAt,
   Value<int> rowid,
 });
@@ -4171,6 +4219,11 @@ class $$InventoryLogsTableFilterComposer
 
   ColumnFilters<String> get note => $state.composableBuilder(
       column: $state.table.note,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get deductionsJson => $state.composableBuilder(
+      column: $state.table.deductionsJson,
       builder: (column, joinBuilders) =>
           ColumnFilters(column, joinBuilders: joinBuilders));
 
@@ -4228,6 +4281,11 @@ class $$InventoryLogsTableOrderingComposer
       builder: (column, joinBuilders) =>
           ColumnOrderings(column, joinBuilders: joinBuilders));
 
+  ColumnOrderings<String> get deductionsJson => $state.composableBuilder(
+      column: $state.table.deductionsJson,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
   ColumnOrderings<DateTime> get createdAt => $state.composableBuilder(
       column: $state.table.createdAt,
       builder: (column, joinBuilders) =>
@@ -4266,6 +4324,7 @@ class $$InventoryLogsTableTableManager extends RootTableManager<
             Value<String?> locationText = const Value.absent(),
             Value<String> source = const Value.absent(),
             Value<String?> note = const Value.absent(),
+            Value<String?> deductionsJson = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<int> rowid = const Value.absent(),
           }) =>
@@ -4279,6 +4338,7 @@ class $$InventoryLogsTableTableManager extends RootTableManager<
             locationText: locationText,
             source: source,
             note: note,
+            deductionsJson: deductionsJson,
             createdAt: createdAt,
             rowid: rowid,
           ),
@@ -4292,6 +4352,7 @@ class $$InventoryLogsTableTableManager extends RootTableManager<
             Value<String?> locationText = const Value.absent(),
             required String source,
             Value<String?> note = const Value.absent(),
+            Value<String?> deductionsJson = const Value.absent(),
             required DateTime createdAt,
             Value<int> rowid = const Value.absent(),
           }) =>
@@ -4305,6 +4366,7 @@ class $$InventoryLogsTableTableManager extends RootTableManager<
             locationText: locationText,
             source: source,
             note: note,
+            deductionsJson: deductionsJson,
             createdAt: createdAt,
             rowid: rowid,
           ),

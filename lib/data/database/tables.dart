@@ -82,6 +82,8 @@ class InventoryLogs extends Table {
   TextColumn get locationText => text().nullable()();
   TextColumn get source => text()();
   TextColumn get note => text().nullable()();
+  /// 本次消耗的批次扣量及其触发的归档流水号，供精确撤销。
+  TextColumn get deductionsJson => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
 
   @override

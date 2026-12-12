@@ -22,11 +22,16 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (m) => m.createAll(),
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            await m.addColumn(inventoryLogs, inventoryLogs.deductionsJson);
+          }
+        },
       );
 
   /// 备份恢复用：单事务内清空并重写全部业务表。

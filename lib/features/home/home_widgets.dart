@@ -78,8 +78,10 @@ class ExpiringCard extends ConsumerWidget {
               style: TextStyle(
                   fontSize: 11, fontWeight: FontWeight.w600, color: c.inkFaint),
             ),
-            const SizedBox(height: 8),
-            Meter(value: v.percent / 100),
+            if (v.percent case final percent?) ...[
+              const SizedBox(height: 8),
+              Meter(value: percent / 100),
+            ],
           ],
         ),
       ),
@@ -214,9 +216,7 @@ Future<void> showQuickConsumeSheet(BuildContext context) {
     context,
     child: Consumer(builder: (context, ref, _) {
       final views = ref.watch(activeViewsProvider);
-      final consumables = views
-          .where((v) => v.item.isConsumable && v.totalRemaining > 0)
-          .toList()
+      final consumables = views.where(ViewComposer.isConsuming).toList()
         ..sort((a, b) =>
             (b.lowRemaining ? 1 : 0).compareTo(a.lowRemaining ? 1 : 0));
       return AppBottomSheet(
@@ -237,7 +237,6 @@ Future<void> showQuickConsumeSheet(BuildContext context) {
                 constraints: const BoxConstraints(maxHeight: 420),
                 child: ListView.builder(
                   shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
                   itemCount: consumables.length,
                   itemBuilder: (context, i) =>
                       _QuickLogRow(view: consumables[i]),
@@ -274,7 +273,9 @@ class _QuickLogRow extends ConsumerWidget {
                     style: const TextStyle(
                         fontSize: 13.5, fontWeight: FontWeight.w800)),
                 Text(
-                  '剩 ${view.percent}% · ${Fmt.quantity(view.totalRemaining)} $unit',
+                  view.hasMixedUnits
+                      ? view.remainingWithPercents
+                      : '剩 ${view.percent}% · ${view.remainingLabel}',
                   style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
@@ -285,20 +286,26 @@ class _QuickLogRow extends ConsumerWidget {
               ],
             ),
           ),
-          InkWell(
-            onTap: () => _log(context, ref, unit),
-            borderRadius: BorderRadius.circular(999),
-            child: Container(
-              // 触摸目标 48x48（design-system touch_target.minimum_android）
-              width: 48,
-              height: 48,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                  color: scheme.primaryContainer, shape: BoxShape.circle),
-              child: Icon(Icons.remove_rounded,
-                  size: 22, color: scheme.onPrimaryContainer),
+          if (view.hasMixedUnits)
+            TextButton(
+              onPressed: () => _log(context, ref, unit),
+              child: Text('−1 $unit'),
+            )
+          else
+            InkWell(
+              onTap: () => _log(context, ref, unit),
+              borderRadius: BorderRadius.circular(999),
+              child: Container(
+                // 触摸目标 48x48（design-system touch_target.minimum_android）
+                width: 48,
+                height: 48,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                    color: scheme.primaryContainer, shape: BoxShape.circle),
+                child: Icon(Icons.remove_rounded,
+                    size: 22, color: scheme.onPrimaryContainer),
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -309,7 +316,10 @@ class _QuickLogRow extends ConsumerWidget {
     // 清零会触发自动归档并移除本行，await 前缓存 messenger 保证反馈可见
     final messenger = ScaffoldMessenger.of(context);
     final result = await actions.consume(
-        itemId: view.item.id, quantity: 1, source: LogSources.quickConsume);
+        itemId: view.item.id,
+        quantity: 1,
+        unit: unit,
+        source: LogSources.quickConsume);
     final receipt = result.dataOrNull;
     if (receipt != null) {
       final logId = receipt.logId;

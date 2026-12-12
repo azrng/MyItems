@@ -57,6 +57,8 @@ abstract class InventoryRepository {
   // 流水
   Stream<List<InventoryLog>> watchLogs();
   Future<List<InventoryLog>> getLogs({int limit, int offset});
+  Future<InventoryLog?> getLog(String id);
+  Future<InventoryLog?> getLatestLogOfType(String itemId, String type);
   Future<void> insertLogs(List<InventoryLogsCompanion> logs);
   Future<void> deleteLog(String logId);
 
@@ -295,6 +297,18 @@ class DriftInventoryRepository implements InventoryRepository {
           ..limit(limit, offset: offset))
         .get();
   }
+
+  @override
+  Future<InventoryLog?> getLog(String id) =>
+      (db.select(db.inventoryLogs)..where((t) => t.id.equals(id))).getSingleOrNull();
+
+  @override
+  Future<InventoryLog?> getLatestLogOfType(String itemId, String type) =>
+      (db.select(db.inventoryLogs)
+            ..where((t) => t.itemId.equals(itemId) & t.type.equals(type))
+            ..orderBy([(t) => OrderingTerm.desc(t.createdAt), (t) => OrderingTerm.desc(t.rowId)])
+            ..limit(1))
+          .getSingleOrNull();
 
   @override
   Future<void> insertLogs(List<InventoryLogsCompanion> logs) =>

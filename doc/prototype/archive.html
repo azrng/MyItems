@@ -6,6 +6,12 @@
 <title>耗尽归档 · 暖仓 WarmPantry</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Nunito:wght@600;700;800;900&display=swap" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="assets/warmpantry.css">
+<style>
+  .cat-chips .chip, .arch-row .btn, .empty .btn { min-width: 48px; min-height: 48px; flex-shrink: 0 }
+  .arch-row .btn { margin-left: auto }
+  .arch-row [data-status] { display: inline-block }
+  .arch-row[hidden], .empty[hidden] { display: none }
+</style>
 </head>
 <body class="sub" data-page="archive">
 <svg style="display:none" xmlns="http://www.w3.org/2000/svg"><symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></symbol></svg>
@@ -22,19 +28,51 @@
       <div class="arch"><b>26 天</b><span>平均使用周期</span></div>
       <div class="arch"><b>9</b><span>本月归档</span></div>
     </div>
-    <div class="cat-chips rv" style="margin-bottom:12px">
-      <span class="chip act">本月 9</span><span class="chip">食品 41</span><span class="chip">日化 63</span><span class="chip">药品 19</span><span class="chip">值得回购 ⭐</span>
+    <div class="cat-chips rv" style="margin-bottom:12px" aria-label="归档筛选">
+      <button class="chip act" aria-pressed="true" data-filter="">全部</button>
+      <button class="chip" aria-pressed="false" data-filter="本月">本月</button>
+      <button class="chip" aria-pressed="false" data-filter="食品食材">食品</button>
+      <button class="chip" aria-pressed="false" data-filter="日用清洁">日化</button>
+      <button class="chip" aria-pressed="false" data-filter="药品保健">药品</button>
+      <button class="chip" aria-pressed="false" data-filter="回购">值得回购 ⭐</button>
     </div>
-    <div class="arch-row rv"><div class="em">🧴</div><div><b>氨基酸洗面奶</b><small>用完于 08-20 · 使用 34 天 · 好用想回购 ⭐</small></div><button class="btn mini ghost" style="margin-left:auto">再买一次</button></div>
-    <div class="arch-row rv"><div class="em">🍪</div><div><b>燕麦消化饼干</b><small>用完于 08-18 · 使用 21 天</small></div><button class="btn mini ghost" style="margin-left:auto">再买一次</button></div>
-    <div class="arch-row rv"><div class="em">🫐</div><div><b>蓝莓 125g×3</b><small>用完于 08-15 · 使用 6 天</small></div><button class="btn mini ghost" style="margin-left:auto">再买一次</button></div>
-    <div class="arch-row rv"><div class="em">🧤</div><div><b>加绒家务手套</b><small>用完于 08-12 · 使用 96 天</small></div><button class="btn mini ghost" style="margin-left:auto">再买一次</button></div>
-    <div class="arch-row rv"><div class="em">🦷</div><div><b>牙线棒 300 支</b><small>用完于 08-08 · 使用 58 天 · 回购中</small></div><span class="tag t-grn" style="margin-left:auto">已在购物车</span></div>
+    <div class="arch-row rv" data-filters="美妆护肤 本月"><div class="em">🧴</div><div><b>氨基酸洗面奶</b><small>用完于 08-20 · 使用 34 天</small></div><button class="btn mini ghost" data-nav="add">再买一次</button></div>
+    <div class="arch-row rv" data-filters="食品食材 本月"><div class="em">🍪</div><div><b>燕麦消化饼干</b><small>用完于 08-18 · 使用 21 天</small></div><button class="btn mini ghost" data-nav="add">再买一次</button></div>
+    <div class="arch-row rv" data-filters="食品食材 本月"><div class="em">🫐</div><div><b>蓝莓 125g×3</b><small>用完于 08-15 · 使用 6 天</small></div><button class="btn mini ghost" data-nav="add">再买一次</button></div>
+    <div class="arch-row rv" data-filters="日用清洁 本月"><div class="em">🧤</div><div><b>加绒家务手套</b><small>用完于 08-12 · 使用 96 天</small></div><button class="btn mini ghost" data-nav="add">再买一次</button></div>
+    <div class="arch-row rv" data-filters="日用清洁 本月 回购"><div class="em">🦷</div><div><b>牙线棒 300 支</b> <span class="tag t-grn" data-status>已在购物车</span><small>用完于 08-08 · 使用 58 天</small></div><button class="btn mini ghost" id="cartToggle">移出购物车</button></div>
+    <div class="empty" id="filterEmpty" hidden>
+      <div class="empty-ico">🗄</div><h3>没有符合筛选条件的归档</h3>
+      <button class="btn primary" id="resetFilter">清除筛选</button>
+    </div>
     <a class="btn ghost rv" style="width:100%;margin-top:6px" data-nav="rec">查看它们的历史消耗记录</a>
   </div>
 </div>
 
 <div class="toast" id="toast"><span>✨</span><span id="toastMsg"></span></div>
 <script src="assets/app.js"></script>
+<script>
+  const filters = document.querySelectorAll('[data-filter]');
+  const rows = document.querySelectorAll('.arch-row');
+  function selectFilter(chip) {
+    filters.forEach(button => {
+      button.classList.toggle('act', button === chip);
+      button.setAttribute('aria-pressed', String(button === chip));
+    });
+    rows.forEach(row => {
+      row.hidden = Boolean(chip.dataset.filter) && !row.dataset.filters.split(' ').includes(chip.dataset.filter);
+    });
+    document.getElementById('filterEmpty').hidden = Array.from(rows).some(row => !row.hidden);
+    chip.scrollIntoView({block: 'nearest', inline: 'center'});
+  }
+  filters.forEach(chip => chip.addEventListener('click', () => selectFilter(chip)));
+  document.getElementById('resetFilter').onclick = () => { selectFilter(filters[0]); filters[0].focus(); };
+  document.getElementById('cartToggle').onclick = event => {
+    const status = document.querySelector('[data-status]');
+    const inCart = status.textContent === '待购';
+    status.textContent = inCart ? '已在购物车' : '待购';
+    event.currentTarget.textContent = inCart ? '移出购物车' : '去购物车';
+  };
+</script>
 </body>
 </html>

@@ -47,6 +47,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
   DateTime? _expiry;
   DateTime? _purchaseDate;
   String? _pickedImage;
+  String? _editingBatchId;
   String? _draftPhotoName;
   String? _loadedDraft;
   bool _savingDraft = false;
@@ -106,6 +107,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
           .getBatchesOfItems([item.id]);
       if (!mounted) return;
       final primary = _primaryOf(batches);
+      _editingBatchId = primary?.id;
       _name.text = item.name;
       _spec.text = item.spec ?? '';
       _categoryId = item.categoryId;
@@ -143,7 +145,6 @@ class _EditorPageState extends ConsumerState<EditorPage> {
           _locationId = last?.locationId ?? item.lastLocationId;
           _unit = last?.unit ?? _unit;
           _isConsumable = item.isConsumable;
-          _expiry = last?.expiryDate;
           _qty.text = Fmt.quantity(last?.initialQuantity ?? 1);
         }
       } else {
@@ -272,16 +273,14 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     final price = double.tryParse(_price.text);
 
     if (_editing) {
-      final repo = ref.read(inventoryRepositoryProvider);
-      final primary =
-          _primaryOf(await repo.getBatchesOfItems([widget.editItemId!]));
-      if (primary == null) {
+      final batchId = _editingBatchId;
+      if (batchId == null) {
         if (mounted) showToast(context, '批次缺失，无法保存');
         return;
       }
       final result = await actions.saveEdits(
         itemId: widget.editItemId!,
-        batchId: primary.id,
+        batchId: batchId,
         name: _name.text,
         spec: _spec.text.isEmpty ? null : _spec.text,
         categoryId: _categoryId!,
@@ -294,7 +293,6 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         purchaseDate: _purchaseDate,
         notes: _notes.text.isEmpty ? null : _notes.text,
         pickedImagePath: _pickedImageTempPath,
-        oldImageName: _pickedImage,
       );
       if (result is Success<void>) {
         if (mounted) {

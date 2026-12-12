@@ -24,7 +24,7 @@ lib/
 ├── app.dart                # MaterialApp.router + 浅色/深色主题
 ├── core/                   # 主题（design-system token 落地）/ 常量 / 效期规则 / 工具
 ├── data/
-│   ├── database/           # drift 表定义与数据库（schema v1）
+│   ├── database/           # Drift 表定义与数据库迁移
 │   ├── repositories/       # 数据访问边界（抽象 + drift 实现）
 │   └── services/           # 库存业务 / 备份 / 通知 / 种子 / 图片
 ├── providers/              # Riverpod：DI、设置、数据流、视图组合、命令编排

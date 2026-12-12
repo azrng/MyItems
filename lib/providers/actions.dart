@@ -11,6 +11,7 @@ import '../core/utils/formatters.dart';
 import '../core/utils/haptics.dart';
 import '../core/utils/result.dart';
 import '../data/database/app_database.dart';
+import '../data/repositories/inventory_repository.dart';
 import '../data/services/inventory_service.dart';
 import '../data/services/backup_service.dart';
 import '../data/services/notification_service.dart';
@@ -25,6 +26,7 @@ import 'settings_provider.dart';
 class InventoryActions {
   final Ref _ref;
   Timer? _backupDebounce;
+  Future<void> _remindersPending = Future.value();
   final _deleteTimers = <String, Timer>{};
 
   InventoryActions(this._ref) {
@@ -59,7 +61,9 @@ class InventoryActions {
     _backupDebounce = Timer(UndoWindows.backupDebounce, () {
       _runAutoBackup();
     });
-    _rescheduleNotifications();
+    if (_ref.read(settingsProvider).dailySummaryEnabled) {
+      unawaited(rescheduleReminderSummaries());
+    }
   }
 
   Future<void> _runAutoBackup() async {
@@ -85,22 +89,25 @@ class InventoryActions {
     final repo = _ref.read(inventoryRepositoryProvider);
     final images = _ref.read(imageServiceProvider);
     await repo.transaction(() async {
-      final batches = await repo.watchBatches().first;
-      final referenced =
-          batches.map((b) => b.imagePath).whereType<String>().toSet();
-      final raw = await repo.getSetting(SettingKeys.draft);
-      if (raw != null && raw.isNotEmpty) {
-        try {
-          final draft = jsonDecode(raw);
-          if (draft is Map && draft['imageName'] is String) {
-            referenced.add(draft['imageName'] as String);
-          }
-        } on FormatException {
-          // 损坏的旧草稿没有可恢复的照片引用。
-        }
-      }
-      await images.removeOrphans(referenced);
+      await images.removeOrphans(await _referencedImages(repo));
     });
+  }
+
+  Future<Set<String>> _referencedImages(InventoryRepository repo) async {
+    final batches = await repo.watchBatches().first;
+    final names = batches.map((b) => b.imagePath).whereType<String>().toSet();
+    final raw = await repo.getSetting(SettingKeys.draft);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final draft = jsonDecode(raw);
+        if (draft is Map && draft['imageName'] is String) {
+          names.add(draft['imageName'] as String);
+        }
+      } on FormatException {
+        // 损坏的旧草稿没有可恢复的照片引用。
+      }
+    }
+    return names;
   }
 
   /// 时区/时钟变化时重挂每日摘要（timezone-change 惯例）。
@@ -108,7 +115,7 @@ class InventoryActions {
   Future<void> handleClockShiftIfNeeded() {
     final notifications = _ref.read(notificationServiceProvider);
     return notifications.handleClockShift(
-      reschedule: () async => _rescheduleNotifications(),
+      reschedule: rescheduleReminderSummaries,
       readWriteSettings:
           (Map<String, String> Function(Map<String, String>) fn) async {
         final repo = _ref.read(inventoryRepositoryProvider);
@@ -124,34 +131,37 @@ class InventoryActions {
     );
   }
 
-  void _rescheduleNotifications() {
+  /// 将挂钟与取消顺序执行，避免较早的挂钟覆盖之后的库存或开关变更。
+  Future<void> rescheduleReminderSummaries() {
     final s = _ref.read(settingsProvider);
-    if (!s.dailySummaryEnabled) return;
-    final items = _ref.read(itemsProvider).value ?? const <Item>[];
-    final batches = _ref.read(batchesProvider).value ?? const <Batch>[];
-    final logs = _ref.read(logsProvider).value ?? const <InventoryLog>[];
-    _ref.read(notificationServiceProvider).rescheduleSummaries(
-          now: DateTime.now(),
-          hour: s.summaryHour,
-          minute: s.summaryMinute,
-          build: (day) => buildSummaryContent(
-            forDay: day,
-            items: items,
-            batches: batches,
-            recentLogs: logs,
-            warningDays: s.expiryWarningDays,
-          ),
-        );
-  }
-
-  /// 提醒设置变更后立即重挂摘要闹钟；关闭开关时清掉已挂闹钟，避免到点仍响。
-  Future<void> rescheduleReminderSummaries() async {
-    final s = _ref.read(settingsProvider);
-    if (!s.dailySummaryEnabled) {
-      await _ref.read(notificationServiceProvider).cancelAll();
-      return;
-    }
-    _rescheduleNotifications();
+    final notifications = _ref.read(notificationServiceProvider);
+    final repo = _ref.read(inventoryRepositoryProvider);
+    final run = _remindersPending.then((_) async {
+      if (!s.dailySummaryEnabled) return notifications.cancelAll();
+      // 冷启动或刚完成写入时，页面订阅可能尚未收到变更。一次读取已提交的快照。
+      final snapshot = await repo.transaction(() async => (
+            items: await repo.watchItems().first,
+            batches: await repo.watchBatches().first,
+            logs: await repo.watchLogs().first,
+          ));
+      await notifications.rescheduleSummaries(
+        now: DateTime.now(),
+        hour: s.summaryHour,
+        minute: s.summaryMinute,
+        build: (day) => buildSummaryContent(
+          forDay: day,
+          items: snapshot.items,
+          batches: snapshot.batches,
+          recentLogs: snapshot.logs,
+          warningDays: s.expiryWarningDays,
+        ),
+      );
+    });
+    _remindersPending = run.catchError((Object error, StackTrace stack) {
+      developer.log('摘要提醒更新失败',
+          name: 'InventoryActions', error: error, stackTrace: stack);
+    });
+    return _remindersPending;
   }
 
   /// 启动钩子：冷启动清扫待删残留、每日首次启动补备份、重挂通知。
@@ -164,7 +174,7 @@ class InventoryActions {
       // 每日首次补备份的这一次同样跟随云端推送
       if (backed) await _autoCloudPush();
     }
-    _rescheduleNotifications();
+    if (s.dailySummaryEnabled) await rescheduleReminderSummaries();
   }
 
   // ============ 录入 / 编辑 ============
@@ -244,29 +254,63 @@ class InventoryActions {
     DateTime? purchaseDate,
     String? notes,
     String? pickedImagePath,
-    String? oldImageName,
   }) async {
-    var imagePath = oldImageName;
-    if (pickedImagePath != null) {
-      final images = _ref.read(imageServiceProvider);
-      imagePath = await images.replacePicked(pickedImagePath, oldImageName);
+    final repo = _ref.read(inventoryRepositoryProvider);
+    final svc = _svc;
+    final images =
+        pickedImagePath == null ? null : _ref.read(imageServiceProvider);
+    String? previousName;
+    String? importedName;
+    Result<void> result;
+    try {
+      result = await repo.transaction(() async {
+        final batch = await repo.getBatch(batchId);
+        if (batch == null || batch.itemId != itemId) {
+          return const Failure<void>('原批次已不存在，请重新打开物品');
+        }
+        if (images != null) {
+          previousName = batch.imagePath;
+          importedName = await images.importPicked(pickedImagePath);
+        }
+        return svc.saveEdits(
+          itemId: itemId,
+          batchId: batchId,
+          name: name,
+          spec: spec,
+          categoryId: categoryId,
+          icon: icon,
+          isConsumable: isConsumable,
+          reminderEnabled: reminderEnabled,
+          locationId: locationId,
+          expiryDate: expiryDate,
+          purchasePrice: purchasePrice,
+          purchaseDate: purchaseDate,
+          notes: notes,
+          imagePath: importedName,
+        );
+      });
+    } catch (error, stack) {
+      developer.log('编辑物品写入失败', error: error, stackTrace: stack);
+      result = const Failure('保存失败，请重试');
     }
-    return _afterChange(_svc.saveEdits(
-      itemId: itemId,
-      batchId: batchId,
-      name: name,
-      spec: spec,
-      categoryId: categoryId,
-      icon: icon,
-      isConsumable: isConsumable,
-      reminderEnabled: reminderEnabled,
-      locationId: locationId,
-      expiryDate: expiryDate,
-      purchasePrice: purchasePrice,
-      purchaseDate: purchaseDate,
-      notes: notes,
-      imagePath: imagePath,
-    ));
+    // 等事务结束才清理：失败清新图，成功清旧图；历史备份中的批次和草稿可能共用同一照片。
+    final discard = result.isFailure ? importedName : previousName;
+    if (images != null && discard != null) {
+      try {
+        await repo.transaction(() async {
+          if ((await _referencedImages(repo)).contains(discard)) return;
+          final file = images.resolve(discard);
+          if (file != null && await file.exists()) await file.delete();
+        });
+      } catch (error, stack) {
+        developer.log('旧照片暂留，待备份后清理', error: error, stackTrace: stack);
+      }
+    }
+    if (result is Success<void>) {
+      Haptics.success();
+      _onDataChanged();
+    }
+    return result;
   }
 
   // ============ 消耗 / 归档 ============
@@ -277,9 +321,17 @@ class InventoryActions {
     required double quantity,
     required String source,
     String? note,
+    String? unit,
+    String? batchId,
   }) async {
     final result = await _afterChange(_svc.consumeFifo(
-        itemId: itemId, quantity: quantity, source: source, note: note));
+      itemId: itemId,
+      quantity: quantity,
+      source: source,
+      note: note,
+      unit: unit,
+      batchId: batchId,
+    ));
     // Failure 必须原样透传：包成 Success(null) 会丢 errorMessage，UI 只能笼统报错
     if (result.isFailure) {
       return Failure(result.errorMessage ?? '消耗失败');

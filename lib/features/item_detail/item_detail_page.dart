@@ -164,20 +164,9 @@ class ItemDetailPage extends ConsumerWidget {
                           color: c.inkFaint),
                     ),
                     const SizedBox(height: 3),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        Text('在库 ${Fmt.quantity(v.totalRemaining)}',
-                            style: const TextStyle(
-                                fontSize: 16, fontWeight: FontWeight.w800)),
-                        Text(' ${v.primaryBatch?.unit ?? '件'}',
-                            style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: c.inkFaint)),
-                      ],
-                    ),
+                    Text('在库 ${v.remainingLabel}',
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w800)),
                   ],
                 ),
               ),
@@ -280,15 +269,19 @@ class BatchCard extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Text(Fmt.quantity(batch.remainingQuantity),
+              Expanded(
+                child: Text.rich(TextSpan(
+                  text: Fmt.quantity(batch.remainingQuantity),
                   style: const TextStyle(
-                      fontSize: 20, fontWeight: FontWeight.w700)),
-              Text(' / ${Fmt.quantity(batch.initialQuantity)} ${batch.unit}',
-                  style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: c.inkFaint)),
-              const Spacer(),
+                      fontSize: 20, fontWeight: FontWeight.w700),
+                  children: [
+                    TextSpan(
+                      text: ' / ${Fmt.quantity(batch.initialQuantity)} ${batch.unit}',
+                      style: TextStyle(fontSize: 11.5, color: c.inkFaint),
+                    ),
+                  ],
+                )),
+              ),
               Text('$percent%',
                   style: TextStyle(
                       fontSize: 13,
@@ -340,15 +333,18 @@ class BatchCard extends ConsumerWidget {
               child: Row(
                 children: [
                   // ✓完只清零本批次；整物用完走过期处置引导的「标记用完」
-                  _act(context, '✓完',
-                      danger: true,
-                      onTap: () => showFinishBatchConfirm(context, ref, batch)),
-                  if (!opened)
+                  if (batch.remainingQuantity > 0)
+                    _act(context, '✓完',
+                        danger: true,
+                        onTap: () =>
+                            showFinishBatchConfirm(context, ref, batch)),
+                  if (!opened && batch.remainingQuantity > 0)
                     _act(context, '开封',
                         accent: true,
                         onTap: () => showOpenSheet(context, batch)),
-                  _act(context, '−1',
-                      accent: true, onTap: () => _consume(context, ref)),
+                  if (batch.remainingQuantity > 0)
+                    _act(context, '−1',
+                        accent: true, onTap: () => _consume(context, ref)),
                   _act(context, '校正',
                       onTap: () => showAdjustSheet(context, ref, batch)),
                   _act(context, '移位',
@@ -406,6 +402,8 @@ class BatchCard extends ConsumerWidget {
     final messenger = ScaffoldMessenger.of(context);
     final result = await actions.consume(
       itemId: batch.itemId,
+      batchId: batch.id,
+      unit: batch.unit,
       quantity: 1,
       source: LogSources.quickConsume,
       note: '批次 #${batch.batchLabel}',

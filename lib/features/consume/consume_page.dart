@@ -189,6 +189,7 @@ class ConsumingRow extends ConsumerWidget {
     final c = Theme.of(context).extension<AppColors>()!;
     final v = view;
     final unit = v.primaryBatch?.unit ?? '件';
+    final percent = v.percent;
 
     // 整卡可点开记录弹层；按钮用 GestureDetector(opaque) 保证命中
     //（真机回归曾出现 InkWell pill 在首行无法命中的问题，opaque 直接收取事件）
@@ -218,25 +219,31 @@ class ConsumingRow extends ConsumerWidget {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                               fontSize: 13.5, fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 2),
-                      Text(
-                        v.lowRemaining
-                            ? '剩 ${v.percent}% · 余量低'
-                            : '剩余 ${v.percent}%',
-                        style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: v.lowRemaining
-                                ? scheme.onPrimaryContainer
-                                : c.inkFaint),
-                      ),
+                      if (percent != null || v.lowRemaining) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          percent == null
+                              ? '余量低'
+                              : v.lowRemaining
+                                  ? '剩 $percent% · 余量低'
+                                  : '剩余 $percent%',
+                          style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: v.lowRemaining
+                                  ? scheme.onPrimaryContainer
+                                  : c.inkFaint),
+                        ),
+                      ],
                     ],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 9),
-            Meter(value: v.percent / 100),
+            if (percent != null) ...[
+              const SizedBox(height: 9),
+              Meter(value: percent / 100),
+            ],
             const SizedBox(height: 10),
             OverflowBar(
               alignment: MainAxisAlignment.spaceBetween,
@@ -244,7 +251,10 @@ class ConsumingRow extends ConsumerWidget {
               spacing: 8,
               overflowSpacing: 4,
               children: [
-                Text('${Fmt.quantity(v.totalRemaining)} $unit',
+                Text(
+                    v.hasMixedUnits
+                        ? v.remainingWithPercents
+                        : v.remainingLabel,
                     style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
@@ -265,7 +275,7 @@ class ConsumingRow extends ConsumerWidget {
                       onTap: () => showConsumeSheet(context, v),
                     ),
                     _PillBtn(
-                      label: '−1',
+                      label: v.hasMixedUnits ? '−1 $unit' : '−1',
                       primary: true,
                       onTap: () => _quickMinus(context, ref, unit),
                     ),
@@ -285,7 +295,10 @@ class ConsumingRow extends ConsumerWidget {
     // 清零会触发自动归档并移除本行，await 前缓存 messenger 保证反馈可见
     final messenger = ScaffoldMessenger.of(context);
     final result = await actions.consume(
-        itemId: view.item.id, quantity: 1, source: LogSources.quickConsume);
+        itemId: view.item.id,
+        quantity: 1,
+        unit: unit,
+        source: LogSources.quickConsume);
     final receipt = result.dataOrNull;
     if (receipt != null) {
       final logId = receipt.logId;

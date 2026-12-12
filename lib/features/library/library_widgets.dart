@@ -33,6 +33,8 @@ class ItemCard extends ConsumerWidget {
     final selecting = ref.watch(selectModeProvider);
     final selected = ref.watch(selectedIdsProvider).contains(v.item.id);
     final consumable = v.item.isConsumable;
+    final unit = v.primaryBatch?.unit ?? '件';
+    final stock = v.singleStock;
     final statusLabel =
         ExpiryHelper.statusLabel(v.status, v.effectiveExpiry, DateTime.now());
 
@@ -107,35 +109,47 @@ class ItemCard extends ConsumerWidget {
             ),
             const Spacer(),
             const SizedBox(height: 8),
-            Text.rich(TextSpan(
-              text: Fmt.quantity(v.totalRemaining),
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-              children: [
-                TextSpan(
-                  text: ' ${v.primaryBatch?.unit ?? '件'}'
-                      '${v.percent < 100 ? ' · $percentText' : ''}',
-                  style: TextStyle(fontSize: 11, color: c.inkFaint),
-                ),
-              ],
-            )),
-            const SizedBox(height: 6),
-            Meter(value: v.percent / 100),
+            if (stock != null) ...[
+              Text.rich(TextSpan(
+                text: Fmt.quantity(stock.remaining),
+                style:
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                children: [
+                  TextSpan(
+                    text: ' $unit'
+                        '${stock.percent < 100 ? ' · ${stock.percent}%' : ''}',
+                    style: TextStyle(fontSize: 11, color: c.inkFaint),
+                  ),
+                ],
+              )),
+              const SizedBox(height: 6),
+              Meter(value: stock.percent / 100),
+            ] else
+              Text(v.remainingWithPercents,
+                  style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             if (v.lowRemaining)
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
-                child: Tag('剩 $percentText · 余量低',
+                child: Tag(stock == null ? '余量低' : '剩 ${stock.percent}% · 余量低',
                     bg: scheme.primaryContainer, fg: scheme.onPrimaryContainer),
               ),
             if (consumable && !selecting)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
                 children: [
-                  _StepBtn(
-                    icon: Icons.remove_rounded,
-                    tooltip: '消耗 1 ${v.primaryBatch?.unit ?? '件'}${v.item.name}',
-                    onTap: () => _quickConsume(context, ref),
-                  ),
+                  if (v.hasMixedUnits)
+                    TextButton(
+                      onPressed: () => _quickConsume(context, ref),
+                      child: Text('−1 $unit'),
+                    )
+                  else
+                    _StepBtn(
+                      icon: Icons.remove_rounded,
+                      tooltip: '消耗 1 $unit${v.item.name}',
+                      onTap: () => _quickConsume(context, ref),
+                    ),
                   _StepBtn(
                     icon: Icons.add_rounded,
                     tooltip: '再次入库，${v.item.name}',
@@ -174,16 +188,16 @@ class ItemCard extends ConsumerWidget {
     );
   }
 
-  String get percentText => '$appendixPercent%';
-  int get appendixPercent => view.percent;
-
   Future<void> _quickConsume(BuildContext context, WidgetRef ref) async {
     final actions = ref.read(inventoryActionsProvider);
     final unit = view.primaryBatch?.unit ?? '件';
     // 清零会触发自动归档并移除本卡片，await 前缓存 messenger 保证反馈可见
     final messenger = ScaffoldMessenger.of(context);
     final result = await actions.consume(
-        itemId: view.item.id, quantity: 1, source: LogSources.quickConsume);
+        itemId: view.item.id,
+        quantity: 1,
+        unit: unit,
+        source: LogSources.quickConsume);
     final receipt = result.dataOrNull;
     if (receipt != null) {
       final logId = receipt.logId;

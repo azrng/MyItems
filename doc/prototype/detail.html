@@ -112,7 +112,7 @@ html.dark .c-org{color:var(--accent)}
     <div class="empty-demo" id="emptyBox">🫙 该物品暂无在库批次<br><br><a class="btn primary" href="add-item.html">＋ 再次入库</a></div>
 
     <button class="btn primary rv" style="width:100%;margin-top:4px" onclick="location.href='add-item.html'">＋ 再次入库（新建批次）</button>
-    <p class="notice rv">💡 消耗统一按有效到期日最早的批次扣减（FIFO）；所有进出都会写入库存流水。</p>
+    <p class="notice rv">批次卡上的「−1」只扣这一批。物品级消耗按同单位的批次先到期先扣。</p>
   </div>
 </div>
 
@@ -203,7 +203,7 @@ html.dark .c-org{color:var(--accent)}
     refreshHead();
   }
 
-  /* -- 快捷消耗（FIFO 口径提示） -- */
+  /* -- 所点批次的快捷消耗 -- */
   $$('.b-consume').forEach(function(btn){
     btn.onclick=function(){
       var b=btn.closest('.batch'),amt=+btn.dataset.amt,old=+b.dataset.left;

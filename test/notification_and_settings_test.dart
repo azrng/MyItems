@@ -49,9 +49,12 @@ Batch mkBatch({
 void main() {
   final now = DateTime(2026, 8, 26, 9);
 
-  test('每日摘要：24 小时内到期在标题强化', () {
+  test('同一物品明天到期的两个批次只提醒一件，并显示实际提醒时刻', () {
     final items = [mkItem()];
-    final batches = [mkBatch(itemId: 'i1', expiryDate: DateTime(2026, 8, 27))];
+    final batches = [
+      mkBatch(itemId: 'i1', expiryDate: DateTime(2026, 8, 27)),
+      mkBatch(itemId: 'i1', expiryDate: DateTime(2026, 8, 27)),
+    ];
     final c = buildSummaryContent(
       forDay: now,
       items: items,
@@ -59,9 +62,40 @@ void main() {
       recentLogs: const [],
       warningDays: 3,
     );
-    expect(c.title, contains('1 件今天就到期'));
+    expect(c.title, contains('1 件明天到期'));
+    expect(c.body, contains('临期 1 件'));
     expect(c.body, contains('已过期 0 件'));
-    expect(c.body, contains('酸奶'));
+    expect('酸奶'.allMatches(c.body), hasLength(1));
+    expect(c.body, contains('09:00'));
+  });
+
+  test('混合批次按各物品最早有效期统计，优先列出最紧急的三个不同名称', () {
+    final c = buildSummaryContent(
+      forDay: now,
+      warningDays: 3,
+      items: [
+        mkItem(id: 'a', name: '燕麦'),
+        mkItem(id: 'b', name: '牛奶'),
+        mkItem(id: 'c', name: '鲜奶油'),
+        mkItem(id: 'd', name: '青菜'),
+        mkItem(id: 'e', name: '青菜'),
+      ],
+      batches: [
+        mkBatch(itemId: 'a', expiryDate: DateTime(2026, 8, 29)),
+        mkBatch(itemId: 'b', expiryDate: DateTime(2026, 8, 27)),
+        mkBatch(itemId: 'c', expiryDate: DateTime(2026, 8, 28)),
+        mkBatch(itemId: 'd', expiryDate: now),
+        mkBatch(itemId: 'e', expiryDate: now),
+        mkBatch(itemId: 'c', expiryDate: DateTime(2026, 9, 5),
+            openedAt: DateTime(2026, 8, 23), shelfDays: 2),
+        mkBatch(itemId: 'd', expiryDate: DateTime(2026, 8, 20), remaining: 0),
+      ],
+      recentLogs: const [],
+    );
+    expect(c.title, contains('2 件今天就到期'));
+    expect(c.body, contains('临期 4 件 · 已过期 1 件'));
+    expect(c.body, contains('鲜奶油、青菜、牛奶'));
+    expect(c.body, isNot(contains('燕麦')));
   });
 
   test('物品级提醒开关关闭后不进入摘要（§4.9）', () {
@@ -79,8 +113,12 @@ void main() {
   });
 
   test('归档物品与余量为 0 的批次不进入摘要', () {
-    final items = [mkItem(archived: true)];
-    final batches = [mkBatch(itemId: 'i1', expiryDate: DateTime(2026, 8, 27), remaining: 0)];
+    final items = [mkItem(archived: true), mkItem(id: 'i2'), mkItem(id: 'i3')];
+    final batches = [
+      mkBatch(itemId: 'i1', expiryDate: now),
+      mkBatch(itemId: 'i2', expiryDate: now, remaining: 0),
+      mkBatch(itemId: 'i3'),
+    ];
     final c = buildSummaryContent(
       forDay: now,
       items: items,

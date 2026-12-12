@@ -29,41 +29,41 @@ class _ArchivePageState extends ConsumerState<ArchivePage> {
       List.generate(ArchiveFilterChips.all.length + 1, (_) => GlobalKey());
 
   void _selectChip(int index) {
-    setState(() => _chip = index == 0 ? null : ArchiveFilterChips.all[index - 1]);
+    setState(
+        () => _chip = index == 0 ? null : ArchiveFilterChips.all[index - 1]);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final keyContext = _chipKeys[index].currentContext;
       if (keyContext == null) return;
       Scrollable.ensureVisible(
         keyContext,
         alignment: 0.5,
-        duration: const Duration(milliseconds: 200),
+        duration: disableAnimationsOf(keyContext)
+            ? Duration.zero
+            : const Duration(milliseconds: 200),
         curve: Curves.easeInOut,
       );
     });
   }
 
-  Widget _archiveChipBtn(BuildContext context, int i, ColorScheme scheme) {
+  Widget _archiveChipBtn(int i, ColorScheme scheme) {
     final chip = i == 0 ? null : ArchiveFilterChips.all[i - 1];
     final selected = _chip == chip;
-    return InkWell(
-      onTap: () => _selectChip(i),
-      borderRadius: BorderRadius.circular(999),
-      child: Container(
+    return TextButton(
+      onPressed: () => _selectChip(i),
+      style: TextButton.styleFrom(
+        minimumSize: const Size(48, 32),
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.padded,
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? scheme.onSurface : scheme.surfaceContainerLowest,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-              color: selected ? scheme.onSurface : scheme.outline),
-        ),
-        child: Text(chip ?? '全部',
-            style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-                color: selected
-                    ? scheme.surfaceContainerLowest
-                    : scheme.onSurfaceVariant)),
+        backgroundColor:
+            selected ? scheme.onSurface : scheme.surfaceContainerLowest,
+        foregroundColor:
+            selected ? scheme.surfaceContainerLowest : scheme.onSurfaceVariant,
+        side: BorderSide(color: selected ? scheme.onSurface : scheme.outline),
+        shape: const StadiumBorder(),
+        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
       ),
+      child: Semantics(selected: selected, child: Text(chip ?? '全部')),
     );
   }
 
@@ -74,8 +74,7 @@ class _ArchivePageState extends ConsumerState<ArchivePage> {
     final archived = ref.watch(archivedViewsProvider);
     final repurchase = ref.watch(repurchaseByItemProvider);
     final now = DateTime.now();
-    final categories =
-        ref.watch(categoriesProvider).value ?? const <Category>[];
+    final categoryFilter = ArchiveFilterChips.categories[_chip];
 
     var entries = archived;
     if (_chip == '本月') {
@@ -88,12 +87,18 @@ class _ArchivePageState extends ConsumerState<ArchivePage> {
     } else if (_chip == '值得回购 ⭐') {
       entries =
           entries.where((v) => repurchase.containsKey(v.item.id)).toList();
-    } else if (_chip != null) {
-      final cat =
-          categories.where((cat) => cat.name.contains(_chip!)).firstOrNull;
-      if (cat != null) {
-        entries = entries.where((v) => v.item.categoryId == cat.id).toList();
-      }
+    } else if (categoryFilter != null) {
+      entries = entries.where((v) {
+        final category = v.category;
+        if (category == null) return false;
+        // 预置分类可改名、重排，编辑器保留种子描述。旧记录缺描述时匹配全名。
+        final preset = category.isPreset
+            ? PresetCategories.all
+                .where((p) => p.description == category.description)
+                .firstOrNull
+            : null;
+        return (preset?.name ?? category.name) == categoryFilter.name;
+      }).toList();
     }
 
     return SubPage(
@@ -123,8 +128,8 @@ class _ArchivePageState extends ConsumerState<ArchivePage> {
             child: Row(
               children: [
                 Expanded(
-                  child: StatCard(
-                      label: '累计用完', value: stats.total, suffix: '件'),
+                  child:
+                      StatCard(label: '累计用完', value: stats.total, suffix: '件'),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -133,43 +138,44 @@ class _ArchivePageState extends ConsumerState<ArchivePage> {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: StatCard(
-                      label: '本月归档', value: stats.month, suffix: '件'),
+                  child:
+                      StatCard(label: '本月归档', value: stats.month, suffix: '件'),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 12),
-          // 筛选 chips（UnconstrainedBox 抵消页面 20px 水平约束）
-          UnconstrainedBox(
-            clipBehavior: Clip.none,
-            child: SizedBox(
-              width: MediaQuery.sizeOf(context).width,
-              height: 36,
-              child: HorizontalEdgeFade(
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: AppTheme.pagePadding),
-                  children: [
-                    for (var i = 0; i < ArchiveFilterChips.all.length + 1; i++)
-                      Padding(
-                        key: _chipKeys[i],
-                        padding: const EdgeInsets.only(right: 8),
-                        child: _archiveChipBtn(context, i, scheme),
-                      ),
-                  ],
-                ),
+          HorizontalEdgeFade(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding:
+                  const EdgeInsets.symmetric(horizontal: AppTheme.pagePadding),
+              child: Row(
+                children: [
+                  for (var i = 0; i < ArchiveFilterChips.all.length + 1; i++)
+                    Padding(
+                      key: _chipKeys[i],
+                      padding: const EdgeInsets.only(right: 8),
+                      child: _archiveChipBtn(i, scheme),
+                    ),
+                ],
               ),
             ),
           ),
           Expanded(
             child: entries.isEmpty
-                ? EmptyState(
-                    emoji: '🗄',
-                    title: '还没有用完的物品',
-                    subtitle: '用完的物品会在这里安家，随时「再买一次」',
-                  )
+                ? archived.isEmpty
+                    ? const EmptyState(
+                        emoji: '🗄',
+                        title: '还没有用完的物品',
+                        subtitle: '用完的物品会在这里安家，随时「再买一次」',
+                      )
+                    : EmptyState(
+                        emoji: '🗄',
+                        title: '没有符合筛选条件的归档',
+                        actionLabel: '清除筛选',
+                        onAction: () => _selectChip(0),
+                      )
                 : ListView.builder(
                     padding: const EdgeInsets.fromLTRB(
                         AppTheme.pagePadding, 8, AppTheme.pagePadding, 130),
@@ -201,6 +207,8 @@ class _ArchiveRow extends ConsumerWidget {
         ? 0
         : item.archivedAt!.difference(item.createdAt).inDays;
     final inCart = repurchase?.status == '已在购物车';
+    final actionLabel =
+        repurchase == null ? '再买一次' : (inCart ? '移出购物车' : '去购物车');
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -222,21 +230,20 @@ class _ArchiveRow extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Flexible(
-                      child: Text(item.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 13.5, fontWeight: FontWeight.w800)),
-                    ),
-                    if (repurchase != null) ...[
-                      const SizedBox(width: 6),
+                    Text(item.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 13.5, fontWeight: FontWeight.w800)),
+                    if (repurchase != null)
                       Tag(inCart ? '已在购物车' : '待购',
                           bg: inCart ? c.oliveSoft : scheme.primaryContainer,
-                          fg: inCart ? c.olive : scheme.onPrimaryContainer),
-                    ],
+                          fg: inCart ? c.oliveText : scheme.onPrimaryContainer),
                   ],
                 ),
                 const SizedBox(height: 2),
@@ -250,8 +257,9 @@ class _ArchiveRow extends ConsumerWidget {
               ],
             ),
           ),
-          InkWell(
-            onTap: () {
+          const SizedBox(width: 6),
+          TextButton(
+            onPressed: () {
               final actions = ref.read(inventoryActionsProvider);
               if (repurchase == null) {
                 actions.addToRepurchase(item.id);
@@ -261,25 +269,24 @@ class _ArchiveRow extends ConsumerWidget {
                 actions.toggleRepurchase(repurchase!);
               }
             },
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 32),
+              visualDensity: VisualDensity.standard,
+              tapTargetSize: MaterialTapTargetSize.padded,
               padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-              decoration: BoxDecoration(
-                color: repurchase == null
-                    ? scheme.primaryContainer
-                    : scheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                repurchase == null ? '再买一次' : (inCart ? '移出购物车' : '去购物车'),
-                style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w900,
-                    color: repurchase == null
-                        ? scheme.onPrimaryContainer
-                        : scheme.onSurfaceVariant),
-              ),
+              backgroundColor: repurchase == null
+                  ? scheme.primaryContainer
+                  : scheme.surfaceContainerHighest,
+              foregroundColor: repurchase == null
+                  ? scheme.onPrimaryContainer
+                  : scheme.onSurfaceVariant,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
+              textStyle:
+                  const TextStyle(fontSize: 11, fontWeight: FontWeight.w900),
             ),
+            child:
+                Text(actionLabel, semanticsLabel: '${item.name}，$actionLabel'),
           ),
         ],
       ),
