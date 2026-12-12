@@ -1,7 +1,7 @@
 ---
 rule_id: backend-agents
-version: 1.99.0
-last_updated: 2026-10-17
+version: 3.38.1
+last_updated: 2026-12-11
 dependencies: [agents-root]
 ---
 
@@ -11,13 +11,6 @@ dependencies: [agents-root]
 
 - 作用域：Repository、数据访问、依赖注入、平台服务、配置、构建发布与交付验证规则
 - 触发场景：涉及 Repository、数据库、Riverpod 依赖注入、平台服务、配置、启动方式、打包发布时阅读
-
-### 常见任务入口
-- 改 Repository 或数据库结构：先看数据访问规则与数据库迁移规则
-- 改依赖注入、配置、连接串：先看配置与环境规则
-- 改平台服务（相机、位置、传感器等）：先看平台服务规则
-- 改构建、发布、打包流程：先看发布规则与发布交付规则
-- 补基础设施回归：先看 `提交前最小回归`
 
 ---
 
@@ -45,24 +38,6 @@ dependencies: [agents-root]
   - 全局 Provider：不加 `autoDispose`，应用生命周期内保持
   - `family`：带参数的 Provider
 - 服务注册通过 Provider 声明，不需要集中注册文件
-
-```dart
-// 推荐的 Provider 定义方式
-final itemRepositoryProvider = Provider<ItemRepository>((ref) {
-  return ItemRepositoryImpl(database: ref.watch(databaseProvider));
-});
-
-final itemListProvider = AsyncNotifierProvider.autoDispose<ItemListNotifier, List<Item>>(() {
-  return ItemListNotifier();
-});
-```
-
-### 技术选择原则
-- 如果仓库已经有真实实现，以现有代码为准，不要强行重构或替换技术栈；但「以现有实现为准」只适用于对该实现所属项目自身做增量改动——新建解决方案或全新子项目时，按已加载技能与本项目规则族声明的标准结构建项，同仓库其他项目的简化结构不构成豁免。
-技术选型（含版本）默认对齐工作区已加载技能（skills）声明的栈与仓库既有项目栈；与两者冲突时，显式列出冲突项与各自依据交用户裁决，禁止静默给出技能栈之外的版本或组件。
-技术债务与重构判断遵循 `collaboration-AGENTS.md` 的「纠错、回退与重构」。
-
----
 
 ## 主动建议规则
 - 发现业务逻辑放错层、Controller / 端点 / 路由与 Service 职责混杂、权限校验缺失、事务边界不清或异常处理不一致时，应主动提醒
@@ -168,7 +143,6 @@ lib/
 - 数据契约（Entity / DTO）按业务域分文件定义，不合并到一个 `models.dart` / 大杂烩文件。
 - 触发拆分的信号：单文件出现多个主类、字段持续堆叠、模块跨多个不相关业务。
 - 允许例外：紧耦合的常量、抽象基类分组、测试 fixture。
-- 反模式：一个文件堆放所有 Repository 或所有数据模型；把多个不相关平台服务塞进同一文件。
 
 ---
 
@@ -179,8 +153,7 @@ lib/
 - 涉及数据库初始化、迁移、升级时，应至少验证一次从空环境到可运行状态的链路
 - 不要让测试或验证依赖手工准备的本地状态
 
-### 无法执行测试时
-- 必须说明未执行的测试类型、原因、潜在影响范围和风险
+> 「无法执行测试时」已在 `ui-AGENTS.md` 展开，本文件不重复维护，需要时按需阅读。
 
 ### 提交前最小回归
 - 修改构建配置、启动命令、打包脚本或平台清单时：至少执行一次 `flutter build` 与启动验证
