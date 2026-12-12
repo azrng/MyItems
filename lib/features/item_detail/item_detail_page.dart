@@ -99,7 +99,7 @@ class ItemDetailPage extends ConsumerWidget {
                 onPressed: item == null
                     ? null
                     : () => showQuickIntakeSheet(context,
-                        item: item, primary: v.primaryBatch),
+                        item: item, latest: v.latestBatch),
                 child: const Text('＋ 再次入库'),
               ),
             ] else ...[
@@ -121,7 +121,7 @@ class ItemDetailPage extends ConsumerWidget {
                     const SizedBox(height: 18),
                     FilledButton(
                       onPressed: () => showQuickIntakeSheet(context,
-                          item: item, primary: null),
+                          item: item),
                       child: const Text('＋ 再次入库'),
                     ),
                   ],

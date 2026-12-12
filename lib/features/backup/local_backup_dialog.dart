@@ -4,11 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/utils/formatters.dart';
+import '../../data/services/backup_service.dart';
 
 /// 查看本机已有的 ZIP，可直接另存旧文件或选择一份恢复。
 Future<({File file, bool saveCopy})?> selectLocalBackup(
   BuildContext context,
-  List<({File file, DateTime modified, int size})> files,
+  List<LocalBackup> files,
 ) {
   return showDialog<({File file, bool saveCopy})>(
     context: context,
@@ -24,8 +25,11 @@ Future<({File file, bool saveCopy})?> selectLocalBackup(
           itemBuilder: (_, index) {
             final entry = files[index];
             final name = p.basename(entry.file.path);
-            final kind =
-                name.startsWith('warmpantry_pre_restore_') ? '恢复前备份' : '手动导出';
+            final kind = switch (entry.kind) {
+              LocalBackupKind.automatic => '自动备份',
+              LocalBackupKind.manual => '手动导出',
+              LocalBackupKind.preRestore => '恢复前备份',
+            };
             final time = entry.modified;
             final seconds = time.second.toString().padLeft(2, '0');
             final theme = Theme.of(ctx).textTheme;

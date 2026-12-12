@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:warmpantry/core/theme/app_theme.dart';
+import 'package:warmpantry/data/services/backup_service.dart';
 import 'package:warmpantry/features/backup/backup_page.dart';
 import 'package:warmpantry/features/backup/save_backup_file.dart';
 import 'package:warmpantry/providers/actions.dart';
@@ -64,7 +65,7 @@ class _Picker extends FilePicker {
 }
 
 class _BackupActions extends Fake implements InventoryActions {
-  final snapshots = <({File file, DateTime modified, int size})>[];
+  final snapshots = <LocalBackup>[];
   File? restored;
   int exportCount = 0;
 
@@ -79,8 +80,18 @@ class _BackupActions extends Fake implements InventoryActions {
       (db: 0, images: 0, backups: 0, cache: 0);
 
   @override
-  Future<List<({File file, DateTime modified, int size})>>
-      listLocalExports() async => snapshots;
+  Future<List<LocalBackup>> listLocalExports() async => snapshots;
+
+  @override
+  Future<bool> runAutoBackupNow() async {
+    snapshots.add((
+      file: File('backups/warmpantry_backup_test.myitems.zip'),
+      modified: DateTime(2026, 12, 12, 14, 30),
+      size: 512,
+      kind: LocalBackupKind.automatic,
+    ));
+    return true;
+  }
 
   @override
   Future<void> restore(File zip) async => restored = zip;
@@ -149,8 +160,12 @@ void main() {
     final selected =
         File('exports/warmpantry_pre_restore_20260820-120000.myitems.zip');
     final actions = _BackupActions()
-      ..snapshots.add(
-          (file: selected, modified: DateTime(2026, 8, 20, 12), size: 512));
+      ..snapshots.add((
+        file: selected,
+        modified: DateTime(2026, 8, 20, 12),
+        size: 512,
+        kind: LocalBackupKind.preRestore,
+      ));
     await _open(tester, actions, theme: AppTheme.dark());
     await _tap(tester, history);
     expect(find.textContaining('恢复前备份'), findsOneWidget);
@@ -170,10 +185,25 @@ void main() {
     expect(find.text('恢复完成，数据已覆盖'), findsOneWidget);
   });
 
+  testWidgets('立即备份后可以在本机列表找到并确认恢复自动备份', (tester) async {
+    final actions = _BackupActions();
+    await _open(tester, actions);
+    await _tap(tester, '立即备份');
+    await _tap(tester, history);
+    expect(
+        find.descendant(
+            of: find.byType(AlertDialog), matching: find.text('自动备份')),
+        findsOneWidget);
+    await _tap(tester, '恢复');
+    expect(actions.restored, isNull);
+    await _tap(tester, '覆盖恢复');
+    expect(actions.restored, same(actions.snapshots.single.file));
+  });
+
   testWidgets('没有本机备份时说明何时生成', (tester) async {
     await _open(tester, _BackupActions());
     await _tap(tester, history);
-    expect(find.text('暂无本机备份，手动导出或覆盖恢复后可在这里找到'), findsOneWidget);
+    expect(find.text('暂无本机备份，点击「立即备份」即可创建'), findsOneWidget);
   });
 
   testWidgets('旧版私有目录留下的手动备份可直接另存', (tester) async {
@@ -182,6 +212,7 @@ void main() {
     final actions = _BackupActions()
       ..snapshots.add((
         file: savedFile,
+        kind: LocalBackupKind.manual,
         modified: DateTime(2026, 8, 28, 9, 34, 12),
         size: 4
       ));

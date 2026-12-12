@@ -23,6 +23,7 @@ class LibraryItemView {
   final Category? category;
   final List<Batch> activeBatches;
   final Batch? primaryBatch; // FIFO 首个批次（最早有效到期日）
+  final Batch? latestBatch; // 再次入库沿用上次入库的规格，包含已用完的批次
   final Map<String, UnitStock> stockByUnit;
   final ExpiryStatus status;
   final DateTime? effectiveExpiry;
@@ -34,6 +35,7 @@ class LibraryItemView {
     required this.category,
     required this.activeBatches,
     required this.primaryBatch,
+    required this.latestBatch,
     required this.stockByUnit,
     required this.status,
     required this.effectiveExpiry,
@@ -94,6 +96,16 @@ class LogView {
 class ViewComposer {
   ViewComposer._();
 
+  static Batch? latestIntake(Iterable<Batch> batches) {
+    Batch? latest;
+    for (final batch in batches) {
+      if (latest == null || !batch.createdAt.isBefore(latest.createdAt)) {
+        latest = batch;
+      }
+    }
+    return latest;
+  }
+
   static LibraryItemView? composeItem({
     required Item item,
     Category? category,
@@ -102,9 +114,8 @@ class ViewComposer {
     required int warningDays,
     required int lowRemainingPercent,
   }) {
-    final active = allBatches
-        .where((b) => b.itemId == item.id && b.remainingQuantity > 0)
-        .toList();
+    final batches = allBatches.where((b) => b.itemId == item.id).toList();
+    final active = batches.where((b) => b.remainingQuantity > 0).toList();
     if (active.isEmpty && !item.isArchived) return null;
     double key(Batch b) {
       final e = ExpiryHelper.effectiveExpiry(
@@ -136,6 +147,7 @@ class ViewComposer {
       category: category,
       activeBatches: active,
       primaryBatch: primary,
+      latestBatch: latestIntake(batches),
       stockByUnit: Map.unmodifiable(stockByUnit),
       status: ExpiryHelper.statusOf(
           effectiveExpiryDate: eff, now: now, warningDays: warningDays),

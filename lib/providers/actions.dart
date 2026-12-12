@@ -575,7 +575,7 @@ class InventoryActions {
     await _refreshAfterRestore();
   }
 
-  Future<List<({File file, DateTime modified, int size})>> listLocalExports() =>
+  Future<List<LocalBackup>> listLocalExports() =>
       _backup.listLocalExports();
 
   Future<void> _refreshAfterRestore() async {

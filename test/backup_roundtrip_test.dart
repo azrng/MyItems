@@ -275,6 +275,19 @@ void main() {
     expect(await backup.exportDir.list().where((e) => e is File).length, 2);
   });
 
+  test('只有自动备份时也能找回并恢复，恢复前留存点与自动备份均可见', () async {
+    await createLocalData();
+    final zip = await backup.exportBackup(kind: 'auto');
+    final snapshot = (await backup.listLocalExports()).single;
+    expect(snapshot.file.path, zip.path);
+    expect(snapshot.kind, LocalBackupKind.automatic);
+    await backup.restoreFromZip(await makeZip(manifest()));
+    expect((await repo.watchItems().first).single.name, '导入物品');
+    await backup.restoreFromZip(snapshot.file);
+    expect((await repo.watchItems().first).single.name, '原物品');
+    expect(await backup.listLocalExports(), hasLength(3));
+  });
+
   test('本机导出按时间列出留存点和旧版手动 ZIP，可直接恢复旧版手动文件', () async {
     expect(await backup.listLocalExports(), isEmpty);
     final dir = await backup.exportDir.create();

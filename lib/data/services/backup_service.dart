@@ -19,6 +19,15 @@ import 'seed_service.dart';
 const backupFormatId = 'azrng.warm_pantry.backup';
 const backupSchemaVersion = 1;
 
+enum LocalBackupKind { automatic, manual, preRestore }
+
+typedef LocalBackup = ({
+  File file,
+  DateTime modified,
+  int size,
+  LocalBackupKind kind,
+});
+
 typedef _BackupData = ({
   List<CategoriesCompanion> categories,
   List<StorageLocationsCompanion> locations,
@@ -254,21 +263,33 @@ class BackupService {
 
   // ============ 恢复 ============
 
-  /// 列出本机手动导出和恢复前留存点，兼容仅含秒级时间戳的旧文件名。
-  Future<List<({File file, DateTime modified, int size})>>
-      listLocalExports() async {
-    final snapshots = <({File file, DateTime modified, int size})>[];
-    if (!await exportDir.exists()) return snapshots;
-    await for (final entry in exportDir.list(followLinks: false)) {
-      final name = p.basename(entry.path);
-      if (entry is File &&
-          (name.startsWith('warmpantry_pre_restore_') ||
-              name.startsWith('warmpantry_backup_')) &&
-          name.endsWith('.myitems.zip')) {
-        final stat = await entry.stat();
-        if (stat.type == FileSystemEntityType.file) {
-          snapshots.add((file: entry, modified: stat.modified, size: stat.size));
+  /// 自动备份和手动导出使用相同的文件名前缀，按所在目录区分来源。
+  Future<List<LocalBackup>> listLocalExports() async {
+    final snapshots = <LocalBackup>[];
+    for (final dir in [backupDir, exportDir]) {
+      if (!await dir.exists()) continue;
+      await for (final entry in dir.list(followLinks: false)) {
+        if (entry is! File) continue;
+        final name = p.basename(entry.path);
+        if (!name.endsWith('.myitems.zip')) continue;
+        final LocalBackupKind kind;
+        if (name.startsWith('warmpantry_backup_')) {
+          kind = dir == backupDir
+              ? LocalBackupKind.automatic
+              : LocalBackupKind.manual;
+        } else if (dir == exportDir && name.startsWith('warmpantry_pre_restore_')) {
+          kind = LocalBackupKind.preRestore;
+        } else {
+          continue;
         }
+        final stat = await entry.stat();
+        if (stat.type != FileSystemEntityType.file) continue;
+        snapshots.add((
+          file: entry,
+          modified: stat.modified,
+          size: stat.size,
+          kind: kind,
+        ));
       }
     }
     snapshots.sort((a, b) => b.modified.compareTo(a.modified));

@@ -51,6 +51,31 @@ void main() {
   final now = DateTime(2026, 8, 28, 12);
 
   group('ViewComposer.composeItem', () {
+    test('再入库沿用最近批次，消耗仍优先最早到期的在库批次', () {
+      final first = batch(expiryDate: now);
+      final last = batch(
+        id: 'b2',
+        unit: '袋',
+        expiryDate: now.add(const Duration(days: 30)),
+      ).copyWith(createdAt: now);
+      for (final remaining in [12.0, 0.0]) {
+        final v = ViewComposer.composeItem(
+          item: item(),
+          allBatches: [
+            last.copyWith(remainingQuantity: remaining),
+            first,
+            last.copyWith(
+                itemId: '其他物品', createdAt: now.add(const Duration(days: 1))),
+          ],
+          now: now,
+          warningDays: 3,
+          lowRemainingPercent: 25,
+        )!;
+        expect(v.primaryBatch?.id, first.id);
+        expect(v.latestBatch?.id, last.id);
+      }
+    });
+
     test('聚合余量与百分比，primaryBatch 取最早效期', () {
       final v = ViewComposer.composeItem(
         item: item(),

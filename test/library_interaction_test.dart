@@ -210,7 +210,7 @@ void main() {
             body: Builder(
                 builder: (context) => TextButton(
                       onPressed: () => showQuickIntakeSheet(context,
-                          item: _milk, primary: _batch(expiry)),
+                          item: _milk, latest: _batch(expiry)),
                       child: const Text('再次入库'),
                     )),
           ));

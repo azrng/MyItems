@@ -10,6 +10,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/haptics.dart';
 import '../../data/database/app_database.dart';
+import '../../data/models/view_models.dart';
 import '../../providers/actions.dart';
 import '../../providers/core_providers.dart';
 import '../../providers/inventory_providers.dart';
@@ -70,14 +71,6 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     super.dispose();
   }
 
-  /// 主批次 = 最新入库批次（与详情页批次列表排序一致，避免编辑落到最旧批次）。
-  Batch? _primaryOf(List<Batch> batches) {
-    if (batches.isEmpty) return null;
-    final sorted = [...batches]
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    return sorted.first;
-  }
-
   /// 表单字段快照：返回时与 [_pristine] 对比判断是否有未保存修改。
   String _snapshot() => [
         _name.text,
@@ -120,7 +113,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
           .getBatchesOfItems([item.id]);
       if (!mounted) return;
       final primary = widget.editBatchId == null
-          ? _primaryOf(batches)
+          ? ViewComposer.latestIntake(batches)
           : batches.where((b) => b.id == widget.editBatchId).firstOrNull;
       if (widget.editBatchId != null && primary == null) {
         showToast(context, '原批次已不存在，请重新打开物品');
@@ -158,7 +151,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
               .read(inventoryRepositoryProvider)
               .getBatchesOfItems([item.id]);
           if (!mounted) return;
-          final last = _primaryOf(batches);
+          final last = ViewComposer.latestIntake(batches);
           _name.text = item.name;
           _spec.text = item.spec ?? '';
           _categoryId = item.categoryId;

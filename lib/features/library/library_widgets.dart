@@ -155,7 +155,7 @@ class ItemCard extends ConsumerWidget {
                     tooltip: '再次入库，${v.item.name}',
                     accent: true,
                     onTap: () => showQuickIntakeSheet(context,
-                        item: v.item, primary: v.primaryBatch),
+                        item: v.item, latest: v.latestBatch),
                   ),
                 ],
               )
@@ -480,13 +480,13 @@ Future<Category?> pickCategorySheet(
 }
 
 /// 「＋」快捷再入库面板：预填上次规格，确认后新建批次（§4.3 / §4.6）。
-/// [primary] 为该物品上次主批次，可为 null（无在库批次时按默认值预填）。
+/// [latest] 为最近一次入库的批次，无历史批次时按默认值预填。
 Future<void> showQuickIntakeSheet(BuildContext context,
-    {required Item item, Batch? primary}) async {
+    {required Item item, Batch? latest}) async {
   final qtyCtrl =
-      TextEditingController(text: Fmt.exactQuantity(primary?.initialQuantity ?? 1));
-  DateTime? expiry = primary?.expiryDate;
-  final unit = primary?.unit ?? '件';
+      TextEditingController(text: Fmt.exactQuantity(latest?.initialQuantity ?? 1));
+  DateTime? expiry = latest?.expiryDate;
+  final unit = latest?.unit ?? '件';
   final form = GlobalKey<FormState>();
   bool saving = false; // 提交防重：保存进行中禁用按钮
 
@@ -562,7 +562,7 @@ Future<void> showQuickIntakeSheet(BuildContext context,
                       isConsumable: item.isConsumable,
                       reminderEnabled: item.reminderEnabled,
                       locationId:
-                          (primary?.locationId ?? item.lastLocationId ?? ''),
+                          (latest?.locationId ?? item.lastLocationId ?? ''),
                       quantity: double.parse(qtyCtrl.text),
                       unit: unit,
                       expiryDate: expiry,

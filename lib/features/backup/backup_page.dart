@@ -28,13 +28,29 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   ({int db, int images, int backups, int cache})? _usage;
   bool _exporting = false;
   bool _openingBackup = false;
+  bool _backingUp = false;
 
-  bool get _busy => _exporting || _openingBackup;
+  bool get _busy => _exporting || _openingBackup || _backingUp;
 
   @override
   void initState() {
     super.initState();
     _loadUsage();
+  }
+
+  Future<void> _backupNow() async {
+    if (_busy) return;
+    setState(() => _backingUp = true);
+    try {
+      final ok = await ref.read(inventoryActionsProvider).runAutoBackupNow();
+      if (!mounted) return;
+      showToast(context, ok ? '备份完成，可在「查看本机备份」中恢复' : '备份失败，详见上方状态行');
+      if (ok) await _loadUsage();
+    } catch (e) {
+      if (mounted) showToast(context, '备份状态更新失败：$e');
+    } finally {
+      if (mounted) setState(() => _backingUp = false);
+    }
   }
 
   Future<void> _loadUsage() async {
@@ -196,16 +212,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                   ),
                 ),
                 TextButton(
-                  onPressed: () async {
-                    final ok = await ref
-                        .read(inventoryActionsProvider)
-                        .runAutoBackupNow();
-                    if (context.mounted) {
-                      // exportBackupSafely 吞错只落状态，必须按返回值分流提示
-                      showToast(context, ok ? '备份完成' : '备份失败，详见上方状态行');
-                    }
-                  },
-                  child: const Text('立即备份'),
+                  onPressed: _busy ? null : _backupNow,
+                  child: Text(_backingUp ? '备份中…' : '立即备份'),
                 ),
               ],
             ),
@@ -345,7 +353,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         final files = await ref.read(inventoryActionsProvider).listLocalExports();
         if (!mounted) return;
         if (files.isEmpty) {
-          showToast(context, '暂无本机备份，手动导出或覆盖恢复后可在这里找到');
+          showToast(context, '暂无本机备份，点击「立即备份」即可创建');
           return;
         }
         final choice = await selectLocalBackup(context, files);
