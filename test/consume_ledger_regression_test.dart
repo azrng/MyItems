@@ -52,6 +52,82 @@ void main() {
       service.consumeFifo(
           itemId: 'milk', quantity: amount, source: LogSources.quickConsume);
 
+  test('耐用品拒绝快捷扣减、批次用完和整件用完', () async {
+    await batch('A', 1);
+    await repo.updateItem(
+        const ItemsCompanion(id: Value('milk'), isConsumable: Value(false)));
+    expect((await consume(1)).isFailure, isTrue);
+    expect((await service.finishBatch(batchId: 'A')).isFailure, isTrue);
+    expect((await service.finishAndArchive(itemId: 'milk')).isFailure, isTrue);
+    expect(await remaining('A'), 1);
+    expect(await repo.getLogs(), isEmpty);
+  });
+
+  test('校正保留精度，清零再恢复同步归档，重复确认不产生流水', () async {
+    await batch('A', 2.345);
+    Future<Result<void>> adjust(double value) =>
+        service.adjustRemaining(batchId: 'A', newValue: value);
+    await adjust(2.345);
+    expect(await repo.getLogs(), isEmpty);
+    await adjust(0);
+    expect((await repo.getItem('milk'))!.isArchived, isTrue);
+    await adjust(2.345);
+    final item = (await repo.getItem('milk'))!;
+    expect(item.isArchived, isFalse);
+    expect(item.archivedAt, isNull);
+    expect(await remaining('A'), 2.345);
+    expect(
+        (await repo.getLogs())
+            .where((l) => l.type == LogTypes.adjust)
+            .every((l) => l.note!.contains('2.345')),
+        isTrue);
+    expect((await adjust(double.infinity)).isFailure, isTrue);
+  });
+
+  test('启动修正旧版正余量归档，正常耗尽归档保留', () async {
+    await batch('A', 2);
+    await service.adjustRemaining(batchId: 'A', newValue: 1);
+    await repo.markArchived('milk', true);
+    await db.restoreCorrectedItems();
+    expect((await repo.getItem('milk'))!.isArchived, isFalse);
+    await consume(1);
+    await db.restoreCorrectedItems();
+    expect((await repo.getItem('milk'))!.isArchived, isTrue);
+  });
+
+  test('编辑旧批次只改对应效期，保留另一批和共享主档', () async {
+    await batch('A', 2);
+    await batch('B', 3, days: 1);
+    final newDate = day.add(const Duration(days: 14));
+    final result = await service.saveEdits(
+      itemId: 'milk',
+      batchId: 'A',
+      batchOnly: true,
+      name: '旧名称',
+      categoryId: 'food',
+      isConsumable: false,
+      reminderEnabled: false,
+      expiryDate: newDate,
+    );
+    expect(result.isFailure, isFalse);
+    expect((await repo.getBatch('A'))!.expiryDate, newDate);
+    expect((await repo.getBatch('B'))!.expiryDate,
+        day.add(const Duration(days: 1)));
+    expect((await repo.getItem('milk'))!.name, '牛奶');
+    expect(await remaining('A'), 2);
+  });
+
+  test('校正写流水失败时回滚余量', () async {
+    await batch('A', 2);
+    await db.customStatement(
+        'CREATE TRIGGER interrupt_adjust BEFORE INSERT ON inventory_logs '
+        "BEGIN SELECT RAISE(ABORT, '模拟流水写入失败'); END");
+    expect((await service.adjustRemaining(batchId: 'A', newValue: 0)).isFailure,
+        isTrue);
+    expect(await remaining('A'), 2);
+    expect(await repo.getLogs(), isEmpty);
+  });
+
   test('FIFO 跨批次消耗只记一笔，按流水号撤销还原各批，重复撤销不再入账', () async {
     await batch('A', 1);
     await batch('B', 4, days: 1);

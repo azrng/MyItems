@@ -77,7 +77,7 @@ class ItemDetailPage extends ConsumerWidget {
             if (v != null) ...[
               const SizedBox(height: 14),
               _header(v, c, scheme, now),
-              if (expiredDays > 3 && !v.item.isArchived)
+              if (expiredDays > 3 && !v.item.isArchived && v.item.isConsumable)
                 _expiredGuide(context, v),
               const SizedBox(height: 18),
               Text('批次列表',
@@ -87,6 +87,7 @@ class ItemDetailPage extends ConsumerWidget {
               for (final b in itemBatches)
                 BatchCard(
                   batch: b,
+                  isConsumable: v.item.isConsumable,
                   locationName: locations
                       .where((l) => l.id == b.locationId)
                       .firstOrNull
@@ -219,11 +220,13 @@ class ItemDetailPage extends ConsumerWidget {
 class BatchCard extends ConsumerWidget {
   final Batch batch;
   final String? locationName;
+  final bool isConsumable;
 
   const BatchCard({
     super.key,
     required this.batch,
     required this.locationName,
+    required this.isConsumable,
   });
 
   @override
@@ -252,14 +255,23 @@ class BatchCard extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 4,
             children: [
               Text('#${batch.batchLabel}',
                   style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w900,
                       color: c.inkFaint)),
-              const Spacer(),
+              TextButton(
+                onPressed: () => context.push(Uri(
+                  pathSegments: ['', 'editor', batch.itemId],
+                  queryParameters: {'batch': batch.id},
+                ).toString()),
+                child: const Text('编辑批次'),
+              ),
               Tag.fromStatus(status, ExpiryHelper.statusLabel(status, eff, now),
                   scheme, c),
             ],
@@ -276,7 +288,8 @@ class BatchCard extends ConsumerWidget {
                       fontSize: 20, fontWeight: FontWeight.w700),
                   children: [
                     TextSpan(
-                      text: ' / ${Fmt.quantity(batch.initialQuantity)} ${batch.unit}',
+                      text:
+                          ' / ${Fmt.quantity(batch.initialQuantity)} ${batch.unit}',
                       style: TextStyle(fontSize: 11.5, color: c.inkFaint),
                     ),
                   ],
@@ -333,7 +346,7 @@ class BatchCard extends ConsumerWidget {
               child: Row(
                 children: [
                   // ✓完只清零本批次；整物用完走过期处置引导的「标记用完」
-                  if (batch.remainingQuantity > 0)
+                  if (isConsumable && batch.remainingQuantity > 0)
                     _act(context, '✓完',
                         danger: true,
                         onTap: () =>
@@ -342,7 +355,7 @@ class BatchCard extends ConsumerWidget {
                     _act(context, '开封',
                         accent: true,
                         onTap: () => showOpenSheet(context, batch)),
-                  if (batch.remainingQuantity > 0)
+                  if (isConsumable && batch.remainingQuantity > 0)
                     _act(context, '−1',
                         accent: true, onTap: () => _consume(context, ref)),
                   _act(context, '校正',

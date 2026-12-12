@@ -66,6 +66,12 @@ class Fmt {
     return s.endsWith('.') ? s.substring(0, s.length - 1) : s;
   }
 
+  /// 可编辑数值和校正流水保留原始精度，避免展示舍入写回库存。
+  static String exactQuantity(double value) {
+    final text = value.toString();
+    return text.endsWith('.0') ? text.substring(0, text.length - 2) : text;
+  }
+
   /// 千分位计数（≥1000 显示 1,234；zh 区域分组符）。
   /// "读作多少"的数量用这个；序号/批次号等"读作哪个"的数字不用。
   static String count(num v) =>

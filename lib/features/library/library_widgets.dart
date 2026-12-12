@@ -484,7 +484,7 @@ Future<Category?> pickCategorySheet(
 Future<void> showQuickIntakeSheet(BuildContext context,
     {required Item item, Batch? primary}) async {
   final qtyCtrl =
-      TextEditingController(text: Fmt.quantity(primary?.initialQuantity ?? 1));
+      TextEditingController(text: Fmt.exactQuantity(primary?.initialQuantity ?? 1));
   DateTime? expiry = primary?.expiryDate;
   final unit = primary?.unit ?? '件';
   final form = GlobalKey<FormState>();

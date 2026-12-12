@@ -87,6 +87,7 @@ class MemoryRepo extends Fake implements InventoryRepository {
 
 class RecordedActions extends Fake implements InventoryActions {
   bool same = false;
+  List<Item> matches = [];
   int saves = 0;
   bool succeed = false;
   String? attachedTo;
@@ -104,7 +105,7 @@ class RecordedActions extends Fake implements InventoryActions {
   }
 
   @override
-  Future<List<Item>> findSameName(String name) async => same ? [milk] : [];
+  Future<List<Item>> findSameName(String name) async => same ? [milk] : matches;
   @override
   Future<Result<Item>> saveIntake({
     String? existingItemId,
@@ -257,6 +258,63 @@ void main() {
     expect(actions.saves, 2);
     expect(actions.attachedTo, milk.id);
   });
+
+  testWidgets('小屏大字输入时给键盘和名称留出空间，关闭键盘恢复提交区', (tester) async {
+    await editor(tester, MemoryRepo(), RecordedActions());
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    tester.view.physicalSize = const Size(320, 480);
+    await tester.pumpAndSettle();
+    final name = find.byType(TextField).first;
+    await tester.enterText(name, '牛奶');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 246);
+    await tester.pumpAndSettle();
+    expect(find.text('加入库存'), findsNothing);
+    expect(tester.getBottomLeft(name).dy, lessThanOrEqualTo(234));
+    expect(name.hitTestable(), findsOneWidget);
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(find.text('加入库存').hitTestable(), findsOneWidget);
+    expect(find.text('牛奶'), findsOneWidget);
+  });
+
+  testWidgets('多条同名物品按用户点选的规格挂批次', (tester) async {
+    final repo = MemoryRepo()..settings[SettingKeys.draft] = draft('牛奶');
+    final actions = RecordedActions()
+      ..matches = [
+        milk.copyWith(spec: const Value('500g')),
+        milk.copyWith(id: 'large', spec: const Value('1L')),
+      ];
+    await editor(tester, repo, actions);
+    await tester.tap(find.text('加入库存'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('牛奶 · 500g'), findsOneWidget);
+    await tester.tap(find.textContaining('1L'));
+    await tester.pumpAndSettle();
+    expect(actions.attachedTo, 'large');
+  });
+
+  for (final emptyName in [true, false]) {
+    testWidgets(emptyName ? '滚到底部后提交定位空名称' : '无效单价保留在表单中提示', (tester) async {
+      final repo = MemoryRepo()
+        ..settings[SettingKeys.draft] = draft(emptyName ? '' : '牛奶');
+      final actions = RecordedActions();
+      await editor(tester, repo, actions);
+      tester.view.physicalSize = const Size(320, 480);
+      await tester.pumpAndSettle();
+      final price = find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.hintText == '¥ 选填');
+      await tester.scrollUntilVisible(price, 180,
+          scrollable: find.byType(Scrollable).first);
+      if (!emptyName) await tester.enterText(price, '12..5');
+      await tester.tap(find.text('加入库存'));
+      await tester.pumpAndSettle();
+      expect(actions.saves, 0);
+      expect(find.text(emptyName ? '名称不能为空' : '请输入有效的非负单价').hitTestable(),
+          findsOneWidget);
+    });
+  }
 
   testWidgets('入库失败保留草稿', (tester) async {
     final repo = MemoryRepo()..settings[SettingKeys.draft] = draft('红茶草稿');

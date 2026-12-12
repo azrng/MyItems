@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 
+import '../../core/constants/app_constants.dart';
 import 'tables.dart';
 
 part 'app_database.g.dart';
@@ -34,6 +35,24 @@ class AppDatabase extends _$AppDatabase {
         },
       );
 
+  /// 旧版从零校正为正数时漏改归档标记。只恢复有对应校正流水的存量批次。
+  Future<void> restoreCorrectedItems() async {
+    final corrected = selectOnly(batches)
+      ..addColumns([batches.itemId])
+      ..join([
+        innerJoin(inventoryLogs, inventoryLogs.batchId.equalsExp(batches.id))
+      ])
+      ..where(batches.remainingQuantity.isBiggerThanValue(0) &
+          inventoryLogs.itemId.equalsExp(batches.itemId) &
+          inventoryLogs.type.equals(LogTypes.adjust) &
+          inventoryLogs.quantity.equalsExp(batches.remainingQuantity) &
+          inventoryLogs.note.like('校正：%'));
+    await (update(items)
+          ..where((i) => i.isArchived & i.id.isInQuery(corrected)))
+        .write(const ItemsCompanion(
+            isArchived: Value(false), archivedAt: Value(null)));
+  }
+
   /// 备份恢复用：单事务内清空并重写全部业务表。
   Future<void> replaceAllData({
     required List<CategoriesCompanion> categoryRows,
@@ -60,6 +79,7 @@ class AppDatabase extends _$AppDatabase {
         b.insertAll(inventoryLogs, logRows, mode: InsertMode.insertOrReplace);
         b.insertAll(repurchaseItems, repurchaseRows, mode: InsertMode.insertOrReplace);
       });
+      await restoreCorrectedItems();
     });
   }
 }

@@ -35,17 +35,19 @@ class _ConsumePageState extends ConsumerState<ConsumePage> {
     final stats = ref.watch(dashboardProvider);
     final monthly = ref.watch(monthlyStatsProvider);
     final now = DateTime.now();
+    final compact = MediaQuery.sizeOf(context).height < 600;
 
     return Scaffold(
       body: SafeArea(
-        bottom: false,
+        bottom: compact,
+        minimum: EdgeInsets.only(bottom: compact ? 84 : 0),
         child: ListView(
           controller: ShellScaffold.tabScrollControllers[2],
           padding: EdgeInsets.fromLTRB(
               AppTheme.pagePadding,
-              12,
+              compact ? 6 : 12,
               AppTheme.pagePadding,
-              118 + MediaQuery.viewPaddingOf(context).bottom),
+              compact ? 12 : 118 + MediaQuery.viewPaddingOf(context).bottom),
           children: [
             Row(
               children: [
@@ -56,26 +58,32 @@ class _ConsumePageState extends ConsumerState<ConsumePage> {
                       const Text('消耗中心 🔥',
                           style: TextStyle(
                               fontSize: 21, fontWeight: FontWeight.w900)),
-                      const SizedBox(height: 4),
-                      Text('把每一笔使用都记上账',
-                          style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: c.inkFaint)),
+                      if (!compact) const SizedBox(height: 4),
+                      if (!compact)
+                        Text('把每一笔使用都记上账',
+                            style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: c.inkFaint)),
                     ],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            SizedBox(height: compact ? 6 : 14),
             _Segmented(
               index: _segment,
               onChange: (i) => setState(() => _segment = i),
             ),
-            const SizedBox(height: 16),
+            SizedBox(height: compact ? 6 : 16),
             if (_segment == 0) ...[
-              TodayCard(count: stats.todayConsume, streak: stats.streak),
-              const SizedBox(height: 16),
+              if (compact)
+                Text('今天已记录 ${stats.todayConsume} 笔消耗 · 连续 ${stats.streak} 天',
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w700))
+              else
+                TodayCard(count: stats.todayConsume, streak: stats.streak),
+              SizedBox(height: compact ? 6 : 16),
               if (consuming.isEmpty)
                 EmptyState(
                   emoji: '🧘',
@@ -214,7 +222,10 @@ class ConsumingRow extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(v.item.name,
+                      Text(
+                          v.item.spec?.isNotEmpty == true
+                              ? '${v.item.name} · ${v.item.spec}'
+                              : v.item.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(

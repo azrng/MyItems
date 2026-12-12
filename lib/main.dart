@@ -14,6 +14,7 @@ Future<void> main() async {
   ErrorWidget.builder = (details) => FriendlyErrorView(details: details);
   final dirs = await resolveAppDirectories();
   final db = openAppDatabase(dirs.db);
+  await db.restoreCorrectedItems();
 
   // 启动期读取设置快照，供首帧（主题/引导路由）同步使用
   final raw = await DriftInventoryRepository(db).getAllSettings();

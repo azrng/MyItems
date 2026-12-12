@@ -45,6 +45,11 @@ class InventoryService {
     String? imagePath,
     String? source,
   }) async {
+    if (name.trim().isEmpty) return const Failure('名称不能为空');
+    if (!quantity.isFinite || quantity <= 0) return const Failure('数量需要大于 0');
+    if (purchasePrice != null && (!purchasePrice.isFinite || purchasePrice < 0)) {
+      return const Failure('请输入有效的非负单价');
+    }
     final now = DateTime.now();
     final String itemId;
     if (existingItemId != null) {
@@ -143,6 +148,9 @@ class InventoryService {
   }) =>
       _consumeTransaction('消耗', () async {
         if (!quantity.isFinite || quantity <= 0) return const Failure('扣减数量必须大于 0');
+        final item = await repo.getItem(itemId);
+        if (item == null) return const Failure('物品不存在');
+        if (!item.isConsumable) return const Failure('耐用品不参与消耗');
         final now = DateTime.now();
         final fifo = await activeBatchesFifo(itemId, now);
         final candidates = fifo.where((b) => batchId == null || b.id == batchId);
@@ -294,6 +302,7 @@ class InventoryService {
         final now = DateTime.now();
         final item = await repo.getItem(itemId);
         if (item == null) return const Failure('物品不存在');
+        if (!item.isConsumable) return const Failure('耐用品不参与消耗');
         final days = (item.archivedAt ?? now).difference(item.createdAt).inDays;
         final result = Success(days < 0 ? 0 : days);
         if (item.isArchived) return result;
@@ -337,6 +346,9 @@ class InventoryService {
       _consumeTransaction('批次用完', () async {
         final batch = await repo.getBatch(batchId);
         if (batch == null) return const Failure('批次不存在');
+        final item = await repo.getItem(batch.itemId);
+        if (item == null) return const Failure('物品不存在');
+        if (!item.isConsumable) return const Failure('耐用品不参与消耗');
         final qty = batch.remainingQuantity;
         final now = DateTime.now();
         if (qty <= 0) {
@@ -427,34 +439,44 @@ class InventoryService {
     required String batchId,
     required double newValue,
     String? reason,
-  }) async {
-    final batch = await repo.getBatch(batchId);
-    if (batch == null) return const Failure('批次不存在');
-    if (newValue < 0) return const Failure('余量不能为负');
-    await repo.updateBatch(BatchesCompanion(
-      id: Value(batchId),
-      remainingQuantity: Value(newValue),
-    ));
-    await repo.insertLogs([
-      InventoryLogsCompanion.insert(
-        id: newId(),
-        itemId: batch.itemId,
-        batchId: Value(batchId),
-        type: LogTypes.adjust,
-        quantity: newValue,
-        unit: batch.unit,
-        locationText: const Value(null),
-        source: LogSources.adjust,
-        note: Value('校正：${Fmt.quantity(batch.remainingQuantity)} → ${Fmt.quantity(newValue)}'
-            '${reason == null || reason.isEmpty ? '' : '（$reason）'}'),
-        createdAt: DateTime.now(),
-      ),
-    ]);
-    if (newValue == 0) {
-      await _archiveItemWhenEmptied(batch.itemId, DateTime.now());
-    }
-    return const Success(null);
-  }
+  }) =>
+      _consumeTransaction('校正', () async {
+        final batch = await repo.getBatch(batchId);
+        if (batch == null) return const Failure('批次不存在');
+        if (!newValue.isFinite || newValue < 0) {
+          return const Failure('请输入有效的非负余量');
+        }
+        final item = await repo.getItem(batch.itemId);
+        if (item == null) return const Failure('物品不存在');
+        if (newValue > 0 && item.isArchived) {
+          await repo.markArchived(item.id, false);
+        }
+        if (batch.remainingQuantity == newValue) return const Success(null);
+        await repo.updateBatch(BatchesCompanion(
+          id: Value(batchId),
+          remainingQuantity: Value(newValue),
+        ));
+        await repo.insertLogs([
+          InventoryLogsCompanion.insert(
+            id: newId(),
+            itemId: batch.itemId,
+            batchId: Value(batchId),
+            type: LogTypes.adjust,
+            quantity: newValue,
+            unit: batch.unit,
+            locationText: const Value(null),
+            source: LogSources.adjust,
+            note: Value(
+                '校正：${Fmt.exactQuantity(batch.remainingQuantity)} → ${Fmt.exactQuantity(newValue)}'
+                '${reason == null || reason.isEmpty ? '' : '（$reason）'}'),
+            createdAt: DateTime.now(),
+          ),
+        ]);
+        if (newValue == 0) {
+          await _archiveItemWhenEmptied(batch.itemId, DateTime.now());
+        }
+        return const Success(null);
+      });
 
   Future<Result<void>> moveBatch({
     required String batchId,
@@ -554,10 +576,11 @@ class InventoryService {
 
   // ================= 编辑保存（§4.7） =================
 
-  /// 编辑物品：更新主档字段与主批次描述字段；余量变化请走校正（避免账实不符）。
+  /// 编辑指定批次时不回写共享主档。余量变化走校正。
   Future<Result<void>> saveEdits({
     required String itemId,
     required String batchId,
+    bool batchOnly = false,
     required String name,
     String? spec,
     required String categoryId,
@@ -573,16 +596,18 @@ class InventoryService {
   }) async {
     final item = await repo.getItem(itemId);
     if (item == null) return const Failure('物品不存在');
-    await repo.updateItem(ItemsCompanion(
-      id: Value(itemId),
-      name: Value(name.trim()),
-      spec: Value(spec?.trim()),
-      categoryId: Value(categoryId),
-      icon: Value(icon),
-      isConsumable: Value(isConsumable),
-      reminderEnabled: Value(reminderEnabled),
-      updatedAt: Value(DateTime.now()),
-    ));
+    if (!batchOnly) {
+      await repo.updateItem(ItemsCompanion(
+        id: Value(itemId),
+        name: Value(name.trim()),
+        spec: Value(spec?.trim()),
+        categoryId: Value(categoryId),
+        icon: Value(icon),
+        isConsumable: Value(isConsumable),
+        reminderEnabled: Value(reminderEnabled),
+        updatedAt: Value(DateTime.now()),
+      ));
+    }
     await repo.updateBatch(BatchesCompanion(
       id: Value(batchId),
       expiryDate: Value(expiryDate),

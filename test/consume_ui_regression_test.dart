@@ -162,6 +162,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('耐用品批次保留校正和编辑，隐藏消耗操作', (tester) async {
+    await _pump(
+        tester,
+        _Actions(),
+        ListView(children: [
+          BatchCard(batch: bottles, locationName: null, isConsumable: false),
+        ]));
+    expect(find.text('−1'), findsNothing);
+    expect(find.text('✓完'), findsNothing);
+    expect(find.text('校正'), findsOneWidget);
+    expect(find.text('编辑批次'), findsOneWidget);
+  });
+
   testWidgets('批次消耗只请求所点批次，耗尽的批次无快捷扣减入口', (tester) async {
     final actions = _Actions();
     final empty = batch('瓶', 0, 1, 3);
@@ -170,7 +183,7 @@ void main() {
         actions,
         ListView(children: [
           for (final b in [bottles, millilitres, empty])
-            BatchCard(batch: b, locationName: null),
+            BatchCard(batch: b, locationName: null, isConsumable: true),
         ]));
     expect(find.text('−1'), findsNWidgets(2));
     await tester.tap(find.text('−1').last);

@@ -124,7 +124,7 @@ Future<void> showOpenInfoSheet(BuildContext context, Batch batch) async {
 Future<void> showAdjustSheet(
     BuildContext context, WidgetRef ref, Batch batch) async {
   final valueCtrl =
-      TextEditingController(text: Fmt.quantity(batch.remainingQuantity));
+      TextEditingController(text: Fmt.exactQuantity(batch.remainingQuantity));
   final reasonCtrl = TextEditingController();
   final form = GlobalKey<FormState>();
 
@@ -137,7 +137,8 @@ Future<void> showAdjustSheet(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('当前 ${Fmt.quantity(batch.remainingQuantity)} ${batch.unit}，可改为任意值（含清零）',
+            Text(
+                '当前 ${Fmt.exactQuantity(batch.remainingQuantity)} ${batch.unit}，可改为任意值（含清零）',
                 style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
@@ -148,7 +149,12 @@ Future<void> showAdjustSheet(
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
               decoration: InputDecoration(labelText: '改为（${batch.unit}）'),
-              validator: (v) => double.tryParse(v ?? '') == null ? '请输入数值' : null,
+              validator: (v) {
+                final value = double.tryParse(v ?? '');
+                return value == null || !value.isFinite || value < 0
+                    ? '请输入有效的非负余量'
+                    : null;
+              },
             ),
             const SizedBox(height: 10),
             TextField(
@@ -162,15 +168,24 @@ Future<void> showAdjustSheet(
         FilledButton(
           onPressed: () async {
             if (!(form.currentState?.validate() ?? false)) return;
-            final result = await ref.read(inventoryActionsProvider).adjustRemaining(
-                  batch.id,
-                  double.parse(valueCtrl.text),
-                  reasonCtrl.text.trim().isEmpty ? null : reasonCtrl.text.trim(),
-                );
-            if (context.mounted) {
-              Navigator.pop(context);
-              showToast(context, result is Success ? '已校正并留痕' : '校正失败');
+            final value = double.parse(valueCtrl.text);
+            final sheet = form.currentContext!;
+            if (value == batch.remainingQuantity) {
+              Navigator.pop(sheet);
+              showToast(context, '余量未变化');
+              return;
             }
+            final result =
+                await ref.read(inventoryActionsProvider).adjustRemaining(
+                      batch.id,
+                      value,
+                      reasonCtrl.text.trim().isEmpty
+                          ? null
+                          : reasonCtrl.text.trim(),
+                    );
+            if (!sheet.mounted || !context.mounted) return;
+            if (!result.isFailure) Navigator.pop(sheet);
+            showToast(context, result.errorMessage ?? '已校正并留痕');
           },
           child: const Text('确认校正'),
         ),

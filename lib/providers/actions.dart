@@ -236,10 +236,11 @@ class InventoryActions {
 
   Future<List<Item>> findSameName(String name) => _svc.findSameName(name);
 
-  /// 编辑保存（§4.7）：更新主档 + 主批次，不含余量变化。
+  /// 编辑保存（§4.7）：从批次卡进入时只更新指定批次。
   Future<Result<void>> saveEdits({
     required String itemId,
     required String batchId,
+    bool batchOnly = false,
     required String name,
     String? spec,
     required String categoryId,
@@ -273,6 +274,7 @@ class InventoryActions {
         return svc.saveEdits(
           itemId: itemId,
           batchId: batchId,
+          batchOnly: batchOnly,
           name: name,
           spec: spec,
           categoryId: categoryId,

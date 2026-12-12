@@ -24,8 +24,9 @@ import 'unit_picker_sheet.dart';
 /// 添加 / 编辑物品（requirement.md §5.6、§4.6；编辑复用表单 §4.7）。
 class EditorPage extends ConsumerStatefulWidget {
   final String? editItemId;
+  final String? editBatchId;
 
-  const EditorPage({super.key, this.editItemId});
+  const EditorPage({super.key, this.editItemId, this.editBatchId});
 
   @override
   ConsumerState<EditorPage> createState() => _EditorPageState();
@@ -33,6 +34,9 @@ class EditorPage extends ConsumerStatefulWidget {
 
 class _EditorPageState extends ConsumerState<EditorPage> {
   final _form = GlobalKey<FormState>();
+  final _categoryKey = GlobalKey();
+  final _locationKey = GlobalKey();
+  final _scroll = ScrollController();
   final _name = TextEditingController();
   final _spec = TextEditingController();
   final _qty = TextEditingController(text: '1');
@@ -56,6 +60,15 @@ class _EditorPageState extends ConsumerState<EditorPage> {
   late String _pristine; // 初始化完成时的字段快照，作为返回脏检查基线
 
   bool get _editing => widget.editItemId != null;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    for (final controller in [_name, _spec, _qty, _price, _notes]) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
 
   /// 主批次 = 最新入库批次（与详情页批次列表排序一致，避免编辑落到最旧批次）。
   Batch? _primaryOf(List<Batch> batches) {
@@ -106,7 +119,14 @@ class _EditorPageState extends ConsumerState<EditorPage> {
           .read(inventoryRepositoryProvider)
           .getBatchesOfItems([item.id]);
       if (!mounted) return;
-      final primary = _primaryOf(batches);
+      final primary = widget.editBatchId == null
+          ? _primaryOf(batches)
+          : batches.where((b) => b.id == widget.editBatchId).firstOrNull;
+      if (widget.editBatchId != null && primary == null) {
+        showToast(context, '原批次已不存在，请重新打开物品');
+        context.pop();
+        return;
+      }
       _editingBatchId = primary?.id;
       _name.text = item.name;
       _spec.text = item.spec ?? '';
@@ -145,7 +165,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
           _locationId = last?.locationId ?? item.lastLocationId;
           _unit = last?.unit ?? _unit;
           _isConsumable = item.isConsumable;
-          _qty.text = Fmt.quantity(last?.initialQuantity ?? 1);
+          _qty.text = Fmt.exactQuantity(last?.initialQuantity ?? 1);
         }
       } else {
         await _restoreDraft();
@@ -249,25 +269,34 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     }
   }
 
+  void _reveal(BuildContext field) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (field.mounted) {
+        Scrollable.ensureVisible(field, alignment: 0.25);
+      }
+    });
+  }
+
   Future<void> _doSubmit({required bool continueNext}) async {
     FocusScope.of(context).unfocus();
-    if (!(_form.currentState?.validate() ?? false)) return;
+    final invalid = _form.currentState!.validateGranularly();
+    if (invalid.isNotEmpty) {
+      _reveal(invalid.first.context);
+      return;
+    }
     if (_categoryId == null) {
+      _reveal(_categoryKey.currentContext!);
       Haptics.warning();
       showToast(context, '请选择分类');
       return;
     }
     if (_locationId == null) {
+      _reveal(_locationKey.currentContext!);
       Haptics.warning();
       showToast(context, '请选择存放位置');
       return;
     }
     final qty = double.tryParse(_qty.text) ?? 0;
-    if (!_editing && qty <= 0) {
-      Haptics.warning();
-      showToast(context, '数量需要大于 0');
-      return;
-    }
 
     final actions = ref.read(inventoryActionsProvider);
     final price = double.tryParse(_price.text);
@@ -281,6 +310,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
       final result = await actions.saveEdits(
         itemId: widget.editItemId!,
         batchId: batchId,
+        batchOnly: widget.editBatchId != null,
         name: _name.text,
         spec: _spec.text.isEmpty ? null : _spec.text,
         categoryId: _categoryId!,
@@ -308,10 +338,11 @@ class _EditorPageState extends ConsumerState<EditorPage> {
 
     String? existingId;
     final same = await actions.findSameName(_name.text);
+    if (!mounted) return;
     if (same.isNotEmpty) {
-      final attach = await _askSameName(same.first);
-      if (attach == null) return; // 用户取消
-      if (attach) existingId = same.first.id;
+      final choice = await _askSameName(same);
+      if (!mounted || choice == null) return;
+      existingId = choice.id;
     }
 
     final repo = ref.read(inventoryRepositoryProvider);
@@ -378,29 +409,66 @@ class _EditorPageState extends ConsumerState<EditorPage> {
   }
 
   /// 同名检查（§4.6）：挂到已有物品作为新批次，或确认为新物品。
-  Future<bool?> _askSameName(Item same) {
+  Future<({String? id})?> _askSameName(List<Item> matches) {
     final scheme = Theme.of(context).colorScheme;
+    final views = {
+      for (final v in ref.read(libraryViewsProvider)) v.item.id: v
+    };
+    final locations = {
+      for (final l
+          in ref.read(locationsProvider).value ?? const <StorageLocation>[])
+        l.id: l.name,
+    };
+    String description(Item item) {
+      final view = views[item.id];
+      final location =
+          locations[view?.primaryBatch?.locationId ?? item.lastLocationId];
+      return [
+        if (view?.category != null) view!.category!.name,
+        if (location != null) location,
+        if (view != null) view.remainingLabel,
+        '${Fmt.date(item.createdAt)} ${Fmt.time(item.createdAt)}',
+      ].join(' · ');
+    }
+
     FocusManager.instance.primaryFocus?.unfocus();
-    return showDialog<bool>(
+    return showDialog<({String? id})>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         backgroundColor: scheme.surfaceContainerLowest,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: const Text('已有同名物品',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-        content: Text(
-          '「${same.name}」已在库中。\n同一物品的每一批建议挂在它名下，方便多批次一起管理。',
-          style: const TextStyle(fontSize: 13.5, height: 1.5),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (matches.length > 1) const Text('选择要添加批次的物品'),
+            for (final item in matches)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                    '${item.name} · ${item.spec?.isNotEmpty == true ? item.spec : "无规格"}'),
+                subtitle: Text(description(item)),
+                trailing:
+                    matches.length > 1 ? const Icon(Icons.chevron_right) : null,
+                onTap: matches.length > 1
+                    ? () => Navigator.pop(ctx, (id: item.id,))
+                    : null,
+              ),
+          ],
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () => Navigator.pop(ctx, (id: null,)),
             child: const Text('作为新物品'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('挂到它名下'),
-          ),
+          if (matches.length == 1)
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, (id: matches.single.id,)),
+              child: const Text('挂到它名下'),
+            ),
         ],
       ),
     );
@@ -408,6 +476,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
 
   void _resetForNext() {
     _form.currentState?.reset();
+    _scroll.jumpTo(0);
     _name.clear();
     _spec.clear();
     _qty.text = '1';
@@ -425,6 +494,11 @@ class _EditorPageState extends ConsumerState<EditorPage> {
 
   @override
   Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final availableHeight =
+        media.size.height - media.viewInsets.bottom - media.padding.vertical;
+    final compactKeyboard =
+        media.viewInsets.bottom > 0 && availableHeight < 340;
     final scheme = Theme.of(context).colorScheme;
     final c = Theme.of(context).extension<AppColors>()!;
     final categories =
@@ -455,236 +529,281 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         router.pop();
       },
       child: Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-              child: Row(
-                children: [
-                  const AppBackButton(),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(_editing ? '编辑物品' : '添加物品',
-                        style: const TextStyle(
-                            fontSize: 18, fontWeight: FontWeight.w900)),
-                  ),
-                  if (!_editing)
-                    TextButton(
-                      onPressed: !_initialized || _savingDraft || _submitting
-                          ? null
-                          : _saveDraft,
-                      child: const Text('存草稿'),
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: Row(
+                  children: [
+                    const AppBackButton(),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                          widget.editBatchId != null
+                              ? '编辑批次'
+                              : (_editing ? '编辑物品' : '添加物品'),
+                          style: const TextStyle(
+                              fontSize: 18, fontWeight: FontWeight.w900)),
                     ),
-                ],
+                    if (!_editing)
+                      TextButton(
+                        onPressed: !_initialized || _savingDraft || _submitting
+                            ? null
+                            : _saveDraft,
+                        child: const Text('存草稿'),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            Expanded(
-              child: !_initialized
-                  ? const Center(child: CircularProgressIndicator())
-                  : Form(
-                      key: _form,
-                      // 主按钮固定底部（design-system form_rules.submit_position）：
-                      // 批量录入时保存键始终处于拇指热区，不必滚动到表单末尾
-                      child: Column(
-                        children: [
-                          Expanded(
-                            child: ListView(
-                              padding: const EdgeInsets.fromLTRB(
-                                  AppTheme.pagePadding,
-                                  8,
-                                  AppTheme.pagePadding,
-                                  8),
-                              children: [
-                                _photoPicker(scheme, c),
-                                _fieldLabel('物品名称', required: true),
-                                TextFormField(
-                                  controller: _name,
-                                  validator: (v) =>
-                                      (v == null || v.trim().isEmpty)
-                                          ? '名称不能为空'
-                                          : null,
-                                ),
-                                _fieldLabel('规格（包装描述，选填）'),
-                                TextFormField(
-                                  controller: _spec,
-                                  decoration: const InputDecoration(
-                                      hintText: '如 250ml×12 / 500g / 20片'),
-                                ),
-                                _fieldLabel('物品分类', required: true),
-                                _categoryGrid(categories, c, scheme),
-                                _fieldLabel('存放位置', required: true),
-                                _locationGrid(locations, c, scheme),
-                                if (!_editing) ...[
-                                  _fieldLabel('数量与计量单位', required: true),
-                                  _quantityRow(c, scheme),
-                                ] else ...[
-                                  _fieldLabel('余量'),
-                                  Text('编辑不直接改数量；请到物品详情页用「校正」调整余量',
-                                      style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: c.inkFaint)),
-                                ],
-                                _fieldLabel('到期日期（快捷选项按分类记忆）'),
-                                Row(
+              Expanded(
+                child: !_initialized
+                    ? const Center(child: CircularProgressIndicator())
+                    : Form(
+                        key: _form,
+                        // 主按钮固定底部（design-system form_rules.submit_position）：
+                        // 批量录入时保存键始终处于拇指热区，不必滚动到表单末尾
+                        child: Column(
+                          children: [
+                            Expanded(
+                              // 保持各字段注册在 Form 中，滚出视口后也参与校验。
+                              child: SingleChildScrollView(
+                                controller: _scroll,
+                                padding: const EdgeInsets.fromLTRB(
+                                    AppTheme.pagePadding,
+                                    8,
+                                    AppTheme.pagePadding,
+                                    8),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
                                   children: [
-                                    Expanded(
-                                      child: OutlinedButton(
-                                        onPressed: () async {
-                                          final d = await showExpiryDatePicker(
-                                            context,
-                                            selectedDate: _expiry,
-                                          );
-                                          if (mounted && d != null) {
-                                            setState(() => _expiry = d);
-                                          }
-                                        },
-                                        child: Text(_expiry == null
-                                            ? '选择日期（可留空 = 无期限）'
-                                            : Fmt.date(_expiry!)),
+                                    _photoPicker(scheme, c),
+                                    if (widget.editBatchId != null)
+                                      _fieldLabel([
+                                        _name.text,
+                                        if (_spec.text.isNotEmpty) _spec.text
+                                      ].join(' · '))
+                                    else ...[
+                                      _fieldLabel('物品名称', required: true),
+                                      TextFormField(
+                                        controller: _name,
+                                        validator: (v) =>
+                                            (v == null || v.trim().isEmpty)
+                                                ? '名称不能为空'
+                                                : null,
                                       ),
+                                      _fieldLabel('规格（包装描述，选填）'),
+                                      TextFormField(
+                                        controller: _spec,
+                                        decoration: const InputDecoration(
+                                            hintText:
+                                                '如 250ml×12 / 500g / 20片'),
+                                      ),
+                                      _fieldLabel('物品分类', required: true),
+                                      KeyedSubtree(
+                                          key: _categoryKey,
+                                          child: _categoryGrid(
+                                              categories, c, scheme)),
+                                    ],
+                                    _fieldLabel('存放位置', required: true),
+                                    KeyedSubtree(
+                                        key: _locationKey,
+                                        child: _locationGrid(
+                                            locations, c, scheme)),
+                                    if (!_editing) ...[
+                                      _fieldLabel('数量与计量单位', required: true),
+                                      _quantityRow(c, scheme),
+                                    ] else ...[
+                                      _fieldLabel('余量'),
+                                      Text('编辑不直接改数量；请到物品详情页用「校正」调整余量',
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: c.inkFaint)),
+                                    ],
+                                    _fieldLabel('到期日期（快捷选项按分类记忆）'),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: OutlinedButton(
+                                            onPressed: () async {
+                                              final d =
+                                                  await showExpiryDatePicker(
+                                                context,
+                                                selectedDate: _expiry,
+                                              );
+                                              if (mounted && d != null) {
+                                                setState(() => _expiry = d);
+                                              }
+                                            },
+                                            child: Text(_expiry == null
+                                                ? '选择日期（可留空 = 无期限）'
+                                                : Fmt.date(_expiry!)),
+                                          ),
+                                        ),
+                                        if (_expiry != null)
+                                          IconButton(
+                                            onPressed: () =>
+                                                setState(() => _expiry = null),
+                                            icon: const Icon(
+                                                Icons.close_rounded,
+                                                size: 18),
+                                          ),
+                                      ],
                                     ),
-                                    if (_expiry != null)
-                                      IconButton(
-                                        onPressed: () =>
-                                            setState(() => _expiry = null),
-                                        icon: const Icon(Icons.close_rounded,
-                                            size: 18),
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: [
+                                        for (final d in [3, 7, 30, 90, 180])
+                                          ChoiceChip(
+                                            label: Text(_quickLabel(d)),
+                                            selected: _expiry != null &&
+                                                _daysFromToday(_expiry!) == d,
+                                            onSelected: (_) => setState(() {
+                                              _expiry = DateTime.now()
+                                                  .add(Duration(days: d));
+                                            }),
+                                          ),
+                                        if (templateDays != null)
+                                          InputChip(
+                                            label: Text('上次同类：$templateDays 天'),
+                                            onPressed: () => setState(() {
+                                              _expiry = DateTime.now().add(
+                                                  Duration(days: templateDays));
+                                            }),
+                                          ),
+                                      ],
+                                    ),
+                                    if (!_editing) ...[
+                                      _fieldLabel('单价与购买日期（仅记录，不做统计）'),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: TextFormField(
+                                              controller: _price,
+                                              validator: (text) {
+                                                if (text == null ||
+                                                    text.trim().isEmpty) {
+                                                  return null;
+                                                }
+                                                final price =
+                                                    double.tryParse(text);
+                                                if (price == null ||
+                                                    !price.isFinite ||
+                                                    price < 0) {
+                                                  return '请输入有效的非负单价';
+                                                }
+                                                return null;
+                                              },
+                                              keyboardType: const TextInputType
+                                                  .numberWithOptions(
+                                                  decimal: true),
+                                              decoration: const InputDecoration(
+                                                  hintText: '¥ 选填',
+                                                  errorMaxLines: 3),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: OutlinedButton(
+                                              onPressed: () async {
+                                                FocusManager
+                                                    .instance.primaryFocus
+                                                    ?.unfocus();
+                                                final d = await showDatePicker(
+                                                  context: context,
+                                                  initialDate: DateTime.now(),
+                                                  firstDate: DateTime(2020),
+                                                  lastDate: DateTime.now().add(
+                                                      const Duration(
+                                                          days: 365)),
+                                                );
+                                                if (d != null) {
+                                                  setState(
+                                                      () => _purchaseDate = d);
+                                                }
+                                              },
+                                              child: Text(_purchaseDate == null
+                                                  ? '购买日期 选填'
+                                                  : Fmt.date(_purchaseDate!)),
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  children: [
-                                    for (final d in [3, 7, 30, 90, 180])
-                                      ChoiceChip(
-                                        label: Text(_quickLabel(d)),
-                                        selected: _expiry != null &&
-                                            _daysFromToday(_expiry!) == d,
-                                        onSelected: (_) => setState(() {
-                                          _expiry = DateTime.now()
-                                              .add(Duration(days: d));
-                                        }),
+                                      const SizedBox(height: 10),
+                                      SwitchRow(
+                                        title: '计为耗材',
+                                        subtitle: '关闭后为耐用品：不参与余量消耗与用量提醒',
+                                        value: _isConsumable,
+                                        onChanged: (v) =>
+                                            setState(() => _isConsumable = v),
                                       ),
-                                    if (templateDays != null)
-                                      InputChip(
-                                        label: Text('上次同类：$templateDays 天'),
-                                        onPressed: () => setState(() {
-                                          _expiry = DateTime.now().add(
-                                              Duration(days: templateDays));
-                                        }),
-                                      ),
-                                  ],
-                                ),
-                                if (!_editing) ...[
-                                  _fieldLabel('单价与购买日期（仅记录，不做统计）'),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: TextFormField(
-                                          controller: _price,
-                                          keyboardType: const TextInputType
-                                              .numberWithOptions(decimal: true),
-                                          decoration: const InputDecoration(
-                                              hintText: '¥ 选填'),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: OutlinedButton(
-                                          onPressed: () async {
-                                            FocusManager.instance.primaryFocus
-                                                ?.unfocus();
-                                            final d = await showDatePicker(
-                                              context: context,
-                                              initialDate: DateTime.now(),
-                                              firstDate: DateTime(2020),
-                                              lastDate: DateTime.now().add(
-                                                  const Duration(days: 365)),
-                                            );
-                                            if (d != null) {
-                                              setState(() => _purchaseDate = d);
-                                            }
-                                          },
-                                          child: Text(_purchaseDate == null
-                                              ? '购买日期 选填'
-                                              : Fmt.date(_purchaseDate!)),
-                                        ),
+                                      const SizedBox(height: 10),
+                                      SwitchRow(
+                                        title: '临期提醒',
+                                        subtitle: '到期前按预警天数聚合提醒（默认开）',
+                                        value: _reminderEnabled,
+                                        onChanged: (v) => setState(
+                                            () => _reminderEnabled = v),
                                       ),
                                     ],
-                                  ),
-                                  const SizedBox(height: 10),
-                                  SwitchRow(
-                                    title: '计为耗材',
-                                    subtitle: '关闭后为耐用品：不参与余量消耗与用量提醒',
-                                    value: _isConsumable,
-                                    onChanged: (v) =>
-                                        setState(() => _isConsumable = v),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  SwitchRow(
-                                    title: '临期提醒',
-                                    subtitle: '到期前按预警天数聚合提醒（默认开）',
-                                    value: _reminderEnabled,
-                                    onChanged: (v) =>
-                                        setState(() => _reminderEnabled = v),
-                                  ),
-                                ],
-                                _fieldLabel('备注'),
-                                TextFormField(
-                                  controller: _notes,
-                                  maxLines: 2,
-                                  decoration: const InputDecoration(
-                                      hintText: '如 已开封，开封后 4 天内吃完'),
+                                    _fieldLabel('备注'),
+                                    TextFormField(
+                                      controller: _notes,
+                                      maxLines: 2,
+                                      decoration: const InputDecoration(
+                                          hintText: '如 已开封，开封后 4 天内吃完'),
+                                    ),
+                                  ],
                                 ),
-                              ],
+                              ),
                             ),
-                          ),
-                          // 提交区固定底部，键盘弹出时随 Scaffold 自动避让
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                                AppTheme.pagePadding,
-                                8,
-                                AppTheme.pagePadding,
-                                8),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                FilledButton(
-                                  onPressed: _submitting || _savingDraft
-                                      ? null
-                                      : () => _submit(continueNext: false),
-                                  child: _submitting
-                                      ? const SizedBox(
-                                          height: 18,
-                                          width: 18,
-                                          child: CircularProgressIndicator(
-                                              strokeWidth: 2))
-                                      : Text(_editing ? '保存' : '加入库存'),
+                            // 极短视口优先显示输入内容，收起键盘后恢复固定提交区。
+                            if (!compactKeyboard)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                    AppTheme.pagePadding,
+                                    8,
+                                    AppTheme.pagePadding,
+                                    8),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    FilledButton(
+                                      onPressed: _submitting || _savingDraft
+                                          ? null
+                                          : () => _submit(continueNext: false),
+                                      child: _submitting
+                                          ? const SizedBox(
+                                              height: 18,
+                                              width: 18,
+                                              child: CircularProgressIndicator(
+                                                  strokeWidth: 2))
+                                          : Text(_editing ? '保存' : '加入库存'),
+                                    ),
+                                    if (!_editing) ...[
+                                      const SizedBox(height: 8),
+                                      OutlinedButton(
+                                        onPressed: _submitting || _savingDraft
+                                            ? null
+                                            : () => _submit(continueNext: true),
+                                        child: const Text('保存并继续录入下一件'),
+                                      ),
+                                    ],
+                                  ],
                                 ),
-                                if (!_editing) ...[
-                                  const SizedBox(height: 8),
-                                  OutlinedButton(
-                                    onPressed: _submitting || _savingDraft
-                                        ? null
-                                        : () => _submit(continueNext: true),
-                                    child: const Text('保存并继续录入下一件'),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-            ),
-          ],
+              ),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -705,9 +824,10 @@ class _EditorPageState extends ConsumerState<EditorPage> {
       padding: const EdgeInsets.fromLTRB(2, 16, 0, 7),
       child: Row(
         children: [
-          Text(text,
-              style:
-                  const TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
+          Flexible(
+            child: Text(text,
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
+          ),
           if (required)
             Padding(
               padding: const EdgeInsets.only(left: 2),
@@ -899,7 +1019,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
       children: [
         _roundBtn(Icons.remove_rounded, () {
           final v = (double.tryParse(_qty.text) ?? 1) - 1;
-          if (v >= 1) setState(() => _qty.text = Fmt.quantity(v));
+          if (v.isFinite && v >= 1) setState(() => _qty.text = Fmt.exactQuantity(v));
         }, scheme),
         const SizedBox(width: 12),
         SizedBox(
@@ -908,14 +1028,16 @@ class _EditorPageState extends ConsumerState<EditorPage> {
             controller: _qty,
             textAlign: TextAlign.center,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            validator: (v) =>
-                (double.tryParse(v ?? '') ?? 0) <= 0 ? '>0' : null,
+            validator: (v) {
+              final qty = double.tryParse(v ?? '');
+              return qty == null || !qty.isFinite || qty <= 0 ? '>0' : null;
+            },
           ),
         ),
         const SizedBox(width: 12),
         _roundBtn(Icons.add_rounded, () {
           final v = (double.tryParse(_qty.text) ?? 0) + 1;
-          setState(() => _qty.text = Fmt.quantity(v));
+          if (v.isFinite) setState(() => _qty.text = Fmt.exactQuantity(v));
         }, scheme),
         const SizedBox(width: 12),
         Expanded(

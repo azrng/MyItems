@@ -100,7 +100,12 @@ GoRouter buildRouter(Ref ref) {
         path: '/editor/:itemId',
         pageBuilder: (c, s) {
           final itemId = s.pathParameters['itemId']!;
-          return _slidePage(EditorPage(editItemId: itemId), s);
+          return _slidePage(
+              EditorPage(
+                editItemId: itemId,
+                editBatchId: s.uri.queryParameters['batch'],
+              ),
+              s);
         },
       ),
       GoRoute(
