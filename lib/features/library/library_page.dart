@@ -7,7 +7,6 @@ import '../../data/database/app_database.dart';
 import '../../providers/actions.dart';
 import '../../providers/core_providers.dart';
 import '../../providers/inventory_providers.dart';
-import '../../data/models/view_models.dart';
 import '../../widgets/app_feedback.dart';
 import '../../widgets/common.dart';
 import '../../widgets/shell_scaffold.dart';
@@ -31,6 +30,18 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     super.dispose();
   }
 
+  void _clearSearch() {
+    _searchCtrl.clear();
+    ref.read(searchQueryProvider.notifier).state = '';
+  }
+
+  void _clearFilters() {
+    FocusScope.of(context).unfocus();
+    _clearSearch();
+    ref.read(selectedCategoryProvider.notifier).state = null;
+    ref.read(selectedLocationProvider.notifier).state = null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -45,6 +56,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final selecting = ref.watch(selectModeProvider);
     final selectedIds = ref.watch(selectedIdsProvider);
     final query = ref.watch(searchQueryProvider);
+    final categoryId = ref.watch(selectedCategoryProvider);
+    final locationId = ref.watch(selectedLocationProvider);
+    final hasFilters =
+        query.trim().isNotEmpty || categoryId != null || locationId != null;
 
     // 筛选后的列表由 Provider 计算；此处兜底搜索框回显
     if (_searchCtrl.text != query) {
@@ -75,19 +90,18 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                           fontWeight: FontWeight.w700,
                           color: c.inkFaint)),
                   const SizedBox(width: 8),
-                  InkWell(
-                    onTap: () => context.push('/categories'),
-                    borderRadius: BorderRadius.circular(12),
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: scheme.surfaceContainerLowest,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: scheme.outlineVariant),
-                      ),
-                      child: const Center(
-                          child: Text('🗂', style: TextStyle(fontSize: 15))),
+                  IconButton.outlined(
+                    tooltip: '分类管理',
+                    onPressed: () => context.push('/categories'),
+                    icon: const Icon(Icons.grid_view_rounded, size: 20),
+                    style: IconButton.styleFrom(
+                      backgroundColor: scheme.surfaceContainerLowest,
+                      foregroundColor: scheme.onSurfaceVariant,
+                      side: BorderSide(color: scheme.outlineVariant),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                      visualDensity: VisualDensity.standard,
                     ),
                   ),
                 ],
@@ -100,10 +114,18 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   const EdgeInsets.symmetric(horizontal: AppTheme.pagePadding),
               child: TextField(
                 controller: _searchCtrl,
+                textInputAction: TextInputAction.search,
                 onChanged: (v) =>
                     ref.read(searchQueryProvider.notifier).state = v,
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search, size: 20),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  suffixIcon: query.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: '清除搜索词',
+                          icon: const Icon(Icons.clear_rounded),
+                          onPressed: _clearSearch,
+                        ),
                   hintText: '搜索名称 / 备注 / 存放位置…',
                   isDense: true,
                 ),
@@ -115,76 +137,90 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
             const FilterRow(),
             const SizedBox(height: 4),
             // §5.3 操作提示文案
-            Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: AppTheme.pagePadding),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text('💡 点卡片可编辑详情，长按可多选批量调整',
-                    style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        color: c.inkFaint)),
+            if (views.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: AppTheme.pagePadding),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(selecting ? '轻点卡片可选中或取消选择' : '轻点卡片查看详情，长按可多选',
+                      style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: c.inkFaint)),
+                ),
               ),
-            ),
             const SizedBox(height: 6),
             Expanded(
-              child: selecting
-                  ? _MultiSelectBody(views: views)
-                  // 空态↔网格 300ms crossfade，切换不硬跳（region-only 过渡）
-                  : AnimatedSwitcher(
-                      duration: disableAnimationsOf(context)
-                          ? Duration.zero
-                          : const Duration(milliseconds: 300),
-                      child: views.isEmpty
-                          ? EmptyState(
-                              key: const ValueKey('empty'),
-                              emoji: '🧺',
-                              title: query.isEmpty ? '还没有物品' : '没有匹配的物品',
-                              subtitle: query.isEmpty
-                                  ? '点击下方 ＋ 添加第一件，把囤货安排明白'
-                                  : '换个关键词或清除筛选试试',
-                              actionLabel:
-                                  query.isEmpty ? '去添加物品' : null,
-                              onAction: query.isEmpty
-                                  ? () => context.push('/editor')
-                                  : null,
-                            )
-                          : RefreshIndicator(
-                              color: Theme.of(context).colorScheme.primary,
-                              backgroundColor:
-                                  Theme.of(context).colorScheme.surfaceContainerLowest,
-                              onRefresh: () async {
-                                await ref
-                                    .read(inventoryRepositoryProvider)
-                                    .getAllSettings(); // 触发流重查即可，数据本身是响应式
-                                await Future.delayed(
-                                    const Duration(milliseconds: 300));
-                              },
-                              child: GridView.builder(
-                                key: const ValueKey('grid'),
-                                controller:
-                                    ShellScaffold.tabScrollControllers[1],
-                                padding: EdgeInsets.fromLTRB(
-                                    AppTheme.pagePadding,
-                                    4,
-                                    AppTheme.pagePadding,
-                                    118 +
-                                        MediaQuery.viewPaddingOf(context)
-                                            .bottom),
-                                gridDelegate:
-                                    const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 2,
-                                  mainAxisSpacing: 10,
-                                  crossAxisSpacing: 10,
-                                  childAspectRatio: 0.80,
-                                ),
-                                itemCount: views.length,
-                                itemBuilder: (context, i) =>
-                                    ItemCard(view: views[i]),
-                              ),
-                            ),
-                    ),
+              child: AnimatedSwitcher(
+                duration: disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 300),
+                child: views.isEmpty
+                    ? EmptyState(
+                        key: const ValueKey('empty'),
+                        emoji: hasFilters ? '🔎' : '🧺',
+                        title: hasFilters ? '没有匹配的物品' : '还没有物品',
+                        subtitle: hasFilters
+                            ? '试试其他关键词、分类或存放位置'
+                            : '点击下方 ＋ 添加第一件，把囤货安排明白',
+                        actionLabel: hasFilters ? '清除筛选' : '去添加物品',
+                        onAction: hasFilters
+                            ? _clearFilters
+                            : () => context.push('/editor'),
+                      )
+                    : RefreshIndicator(
+                        notificationPredicate: (notification) =>
+                            !selecting &&
+                            defaultScrollNotificationPredicate(notification),
+                        color: Theme.of(context).colorScheme.primary,
+                        backgroundColor: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerLowest,
+                        onRefresh: () async {
+                          await ref
+                              .read(inventoryRepositoryProvider)
+                              .getAllSettings(); // 触发流重查即可，数据本身是响应式
+                          await Future.delayed(
+                              const Duration(milliseconds: 300));
+                        },
+                        child: ListView.separated(
+                          key: const ValueKey('grid'),
+                          controller: ShellScaffold.tabScrollControllers[1],
+                          padding: EdgeInsets.fromLTRB(
+                              AppTheme.pagePadding,
+                              4,
+                              AppTheme.pagePadding,
+                              118 + MediaQuery.viewPaddingOf(context).bottom),
+                          itemCount: (views.length + 1) ~/ 2,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (context, row) {
+                            final first = row * 2;
+                            // 每行只测量两个卡片，按较高者对齐，给换行标签和大字号留足空间。
+                            return IntrinsicHeight(
+                              child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Expanded(
+                                        child: ItemCard(
+                                            key: ValueKey(views[first].item.id),
+                                            view: views[first])),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                        child: first + 1 < views.length
+                                            ? ItemCard(
+                                                key: ValueKey(
+                                                    views[first + 1].item.id),
+                                                view: views[first + 1])
+                                            : const SizedBox.shrink()),
+                                  ]),
+                            );
+                          },
+                        ),
+                      ),
+              ),
             ),
           ],
         ),
@@ -226,28 +262,26 @@ class _MultiActionBar extends ConsumerWidget {
           borderRadius: BorderRadius.circular(22),
           border: Border.all(color: scheme.outline),
         ),
-        child: count == 0
-            ? Row(
-                children: [
-                  Text('点选物品加入批量',
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: scheme.onSurfaceVariant)),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: () => _exitSelect(ref),
-                    child: const Text('取消多选'),
-                  ),
-                ],
+        child: OverflowBar(
+          alignment: MainAxisAlignment.spaceBetween,
+          overflowAlignment: OverflowBarAlignment.start,
+          children: [
+            Text(count == 0 ? '点选物品加入批量' : '已选 $count 件',
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: count == 0
+                        ? scheme.onSurfaceVariant
+                        : scheme.onSurface)),
+            if (count == 0)
+              TextButton(
+                onPressed: () => _exitSelect(ref),
+                child: const Text('取消多选'),
               )
-            : Row(
+            else
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text('已选 $count 件',
-                      style: const TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.w800)),
-                  const Spacer(),
-                  // 取消/删除用图标钮：360dp 宽下文字按钮并排会横向溢出（真机实测 27px）
                   IconButton(
                     onPressed: () => _exitSelect(ref),
                     icon: const Icon(Icons.close_rounded, size: 20),
@@ -269,6 +303,8 @@ class _MultiActionBar extends ConsumerWidget {
                   ),
                 ],
               ),
+          ],
+        ),
       ),
     );
   }
@@ -313,40 +349,11 @@ class _MultiActionBar extends ConsumerWidget {
     await ref.read(inventoryActionsProvider).deleteItems(ids);
     _exitSelect(ref);
     showUndoBarOn(messenger, '已移出 ${ids.length} 件物品',
-        onUndo: () =>
-            ref.read(inventoryActionsProvider).undoDeleteItems(ids));
+        onUndo: () => ref.read(inventoryActionsProvider).undoDeleteItems(ids));
   }
 
   void _exitSelect(WidgetRef ref) {
     ref.read(selectModeProvider.notifier).state = false;
     ref.read(selectedIdsProvider.notifier).state = {};
-  }
-}
-
-class _MultiSelectBody extends ConsumerWidget {
-  final List<LibraryItemView> views;
-  const _MultiSelectBody({required this.views});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (views.isEmpty) {
-      return const EmptyState(emoji: '🤷', title: '当前筛选下没有可选择的物品');
-    }
-    return GridView.builder(
-      controller: ShellScaffold.tabScrollControllers[1],
-      padding: EdgeInsets.fromLTRB(
-          AppTheme.pagePadding,
-          4,
-          AppTheme.pagePadding,
-          118 + MediaQuery.viewPaddingOf(context).bottom),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        childAspectRatio: 0.80,
-      ),
-      itemCount: views.length,
-      itemBuilder: (context, i) => ItemCard(view: views[i]),
-    );
   }
 }

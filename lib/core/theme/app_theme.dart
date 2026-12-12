@@ -8,6 +8,7 @@ class AppColors extends ThemeExtension<AppColors> {
   const AppColors({
     required this.olive,
     required this.oliveSoft,
+    required this.oliveText,
     required this.rose,
     required this.roseSoft,
     required this.teal,
@@ -24,6 +25,7 @@ class AppColors extends ThemeExtension<AppColors> {
 
   final Color olive;
   final Color oliveSoft;
+  final Color oliveText;
   final Color rose;
   final Color roseSoft;
   final Color teal;
@@ -39,6 +41,7 @@ class AppColors extends ThemeExtension<AppColors> {
 
   static const light = AppColors(
     olive: Color(0xFF79905B), oliveSoft: Color(0xFFE4EAD5),
+    oliveText: Color(0xFF58693F),
     rose: Color(0xFFC77B8E), roseSoft: Color(0xFFF6E2E6),
     teal: Color(0xFF559487), tealSoft: Color(0xFFDEEBE6),
     violet: Color(0xFF8B7DB0), violetSoft: Color(0xFFE9E4F2),
@@ -51,6 +54,7 @@ class AppColors extends ThemeExtension<AppColors> {
 
   static const dark = AppColors(
     olive: Color(0xFF9CB37E), oliveSoft: Color(0xFF2C3421),
+    oliveText: Color(0xFF9CB37E),
     rose: Color(0xFFD892A4), roseSoft: Color(0xFF3A282E),
     teal: Color(0xFF74AC9E), tealSoft: Color(0xFF1F302C),
     violet: Color(0xFFA99BCB), violetSoft: Color(0xFF2E2A3D),
@@ -62,12 +66,13 @@ class AppColors extends ThemeExtension<AppColors> {
   );
 
   @override
-  AppColors copyWith({Color? olive, Color? oliveSoft, Color? rose, Color? roseSoft,
+  AppColors copyWith({Color? olive, Color? oliveSoft, Color? oliveText, Color? rose, Color? roseSoft,
       Color? teal, Color? tealSoft, Color? violet, Color? violetSoft,
       Color? gold, Color? goldSoft, Color? goldTextOnSoft, Color? inkFaint,
       Color? toastBg, Color? toastText}) {
     return AppColors(
       olive: olive ?? this.olive, oliveSoft: oliveSoft ?? this.oliveSoft,
+      oliveText: oliveText ?? this.oliveText,
       rose: rose ?? this.rose, roseSoft: roseSoft ?? this.roseSoft,
       teal: teal ?? this.teal, tealSoft: tealSoft ?? this.tealSoft,
       violet: violet ?? this.violet, violetSoft: violetSoft ?? this.violetSoft,
@@ -84,6 +89,7 @@ class AppColors extends ThemeExtension<AppColors> {
     return AppColors(
       olive: Color.lerp(olive, other.olive, t)!,
       oliveSoft: Color.lerp(oliveSoft, other.oliveSoft, t)!,
+      oliveText: Color.lerp(oliveText, other.oliveText, t)!,
       rose: Color.lerp(rose, other.rose, t)!,
       roseSoft: Color.lerp(roseSoft, other.roseSoft, t)!,
       teal: Color.lerp(teal, other.teal, t)!,
@@ -135,6 +141,7 @@ class AppTheme {
         secondary: Color(0xFF559487), onSecondary: Color(0xFFFFFFFF),
         tertiary: Color(0xFF8B7DB0), onTertiary: Color(0xFFFFFFFF),
         error: Color(0xFFCB5840), onError: Color(0xFFFFFFFF),
+        errorContainer: Color(0xFFF8E0D8), onErrorContainer: Color(0xFFB03C24),
         surface: Color(0xFFFBF4E8), onSurface: Color(0xFF3D352A),
         onSurfaceVariant: Color(0xFF6E6250),
         surfaceContainerHighest: Color(0xFFF3E9D6),
@@ -149,6 +156,7 @@ class AppTheme {
         secondary: Color(0xFF74AC9E), onSecondary: Color(0xFF10201C),
         tertiary: Color(0xFFA99BCB), onTertiary: Color(0xFF1E1930),
         error: Color(0xFFE07A5F), onError: Color(0xFF2A130B),
+        errorContainer: Color(0xFF3D241B), onErrorContainer: Color(0xFFE07A5F),
         surface: Color(0xFF1C1712), onSurface: Color(0xFFF0E7D6),
         onSurfaceVariant: Color(0xFFBDB09A),
         surfaceContainerHighest: Color(0xFF322A20),

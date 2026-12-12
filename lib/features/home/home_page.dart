@@ -42,7 +42,7 @@ class HomePage extends ConsumerWidget {
                 Expanded(
                   child: StatCard(
                     label: '在库',
-                    value: Fmt.count(stats.inStock),
+                    value: stats.inStock,
                     suffix: '件',
                     onTap: () => context.go('/library'),
                   ),
@@ -51,7 +51,7 @@ class HomePage extends ConsumerWidget {
                 Expanded(
                   child: StatCard(
                     label: '⚠️临期',
-                    value: Fmt.count(stats.expiring),
+                    value: stats.expiring,
                     suffix: '件',
                     alert: stats.expiring > 0,
                     onTap: () => context.push('/expiring'),
@@ -61,7 +61,7 @@ class HomePage extends ConsumerWidget {
                 Expanded(
                   child: StatCard(
                     label: '今日消耗',
-                    value: Fmt.count(stats.todayConsume),
+                    value: stats.todayConsume,
                     suffix: '件',
                     onTap: () => context.go('/consume'),
                   ),
@@ -125,7 +125,7 @@ class HomePage extends ConsumerWidget {
             if (stats.recentIntakes.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 18),
-                child: Text('还没有入库记录，点右下角 ＋ 添加第一件吧',
+                child: Text('还没有入库记录，点底部 ＋ 添加第一件吧',
                     style: TextStyle(fontSize: 12.5, color: c.inkFaint)),
               )
             else

@@ -88,14 +88,6 @@
     });
   });
 
-  /* ===== 多选筛选 chips（物品库） ===== */
-  var libChips=document.getElementById('libChips');
-  if(libChips)libChips.addEventListener('click',function(e){
-    var c=e.target.closest('.chip');if(!c)return;
-    $$('.chip',libChips).forEach(function(x){x.classList.remove('act')});c.classList.add('act');
-    showToast('已筛选：'+c.textContent.trim());
-  });
-
   /* ===== 数量步进器（添加页） ===== */
   var qty=1;
   $$('[data-step]').forEach(function(b){
@@ -412,6 +404,24 @@
     var locChip=document.getElementById('locFilterChip'),sortChip=document.getElementById('sortChip');
     var lfMask=document.getElementById('lfMask'),lfSheet=document.getElementById('lfSheet');
     var currentLoc='全部位置',sortByAdded=false;
+    var libSearch=document.getElementById('libSearch');
+    var libChips=document.getElementById('libChips');
+    var filterEmpty=document.getElementById('libFilterEmpty');
+    var hint=document.getElementById('libHint');
+    libSearch.addEventListener('input',applyFilters);
+    libChips.addEventListener('click',function(e){
+      var chip=e.target.closest('.chip');
+      if(!chip)return;
+      $$('.chip',libChips).forEach(function(c){c.classList.toggle('act',c===chip)});
+      applyFilters();
+    });
+    document.getElementById('libClearFilters').onclick=function(){
+      currentLoc='全部位置';
+      libSearch.value='';
+      $$('.chip',libChips).forEach(function(c){c.classList.toggle('act',!c.dataset.category)});
+      $$('#lfChips .chip').forEach(function(c){c.classList.toggle('on',c.textContent.trim()===currentLoc)});
+      applyFilters();
+    };
     if(lfSheet){
       function closeLf(){lfMask.classList.remove('on');lfSheet.classList.remove('on')}
       lfMask.onclick=closeLf;
@@ -429,13 +439,20 @@
     }
     function applyFilters(){
       var visible=0;
+      var query=libSearch.value.trim().toLowerCase();
+      var category=libChips.querySelector('.act').dataset.category;
       $$('.itemc').forEach(function(card){
-        var hit=currentLoc==='全部位置'||card.querySelector('.meta').textContent.indexOf(currentLoc)>-1;
+        var meta=card.querySelector('.meta').textContent;
+        var name=card.querySelector('b').textContent;
+        var hit=(!category||card.dataset.category===category)
+          &&(currentLoc==='全部位置'||meta.includes(currentLoc))
+          &&(name+' '+meta).toLowerCase().includes(query);
         card.style.display=hit?'':'none';
         if(hit)visible++;
       });
       locChip.textContent='📍 '+currentLoc+' ▾';
-      if(currentLoc!=='全部位置')showToast('已筛选「'+currentLoc+'」：'+visible+' 件物品');
+      filterEmpty.hidden=visible>0;
+      hint.hidden=visible===0;
     }
     if(locChip)locChip.onclick=function(){
       if(lfSheet){lfMask.classList.add('on');lfSheet.classList.add('on')}

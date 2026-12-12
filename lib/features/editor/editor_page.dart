@@ -17,6 +17,7 @@ import '../../providers/settings_provider.dart';
 import '../../core/utils/result.dart';
 import '../../widgets/common.dart';
 import '../../widgets/app_feedback.dart';
+import '../../widgets/expiry_date_picker.dart';
 import 'location_quick_sheet.dart';
 import 'unit_picker_sheet.dart';
 
@@ -399,21 +400,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
               child: Row(
                 children: [
-                  InkWell(
-                    // 走 maybePop 让 PopScope 脏检查拦截；context.pop 会绕过
-                    onTap: () => Navigator.of(context).maybePop(),
-                    borderRadius: BorderRadius.circular(14),
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: scheme.surfaceContainerLowest,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: scheme.outlineVariant),
-                      ),
-                      child: const Icon(Icons.arrow_back_rounded, size: 20),
-                    ),
-                  ),
+                  const AppBackButton(),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(_editing ? '编辑物品' : '添加物品',
@@ -481,18 +468,11 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                                     Expanded(
                                       child: OutlinedButton(
                                         onPressed: () async {
-                                          FocusManager.instance.primaryFocus
-                                              ?.unfocus();
-                                          final d = await showDatePicker(
-                                            context: context,
-                                            initialDate: _expiry ??
-                                                DateTime.now().add(
-                                                    const Duration(days: 7)),
-                                            firstDate: DateTime.now(),
-                                            lastDate: DateTime.now().add(
-                                                const Duration(days: 3650)),
+                                          final d = await showExpiryDatePicker(
+                                            context,
+                                            selectedDate: _expiry,
                                           );
-                                          if (d != null) {
+                                          if (mounted && d != null) {
                                             setState(() => _expiry = d);
                                           }
                                         },

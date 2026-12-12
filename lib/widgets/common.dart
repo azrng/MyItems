@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
+import '../core/utils/formatters.dart';
 import '../core/utils/haptics.dart';
 
 /// 系统「减弱动态效果」开启时返回 true（design-system animation.reduced_motion）。
@@ -133,7 +134,6 @@ class SubPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -143,7 +143,7 @@ class SubPage extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
               child: Row(
                 children: [
-                  _BackButton(scheme: scheme),
+                  const AppBackButton(),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(title,
@@ -163,24 +163,25 @@ class SubPage extends StatelessWidget {
   }
 }
 
-class _BackButton extends StatelessWidget {
-  final ColorScheme scheme;
-  const _BackButton({required this.scheme});
+/// 统一走路由的返回检查，同时保留 40 的可见尺寸与 48 的点击区域。
+class AppBackButton extends StatelessWidget {
+  const AppBackButton({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: () => Navigator.of(context).maybePop(),
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: scheme.surfaceContainerLowest,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: scheme.outlineVariant),
-        ),
-        child: Icon(Icons.arrow_back_rounded, size: 20, color: scheme.onSurface),
+    final scheme = Theme.of(context).colorScheme;
+    return IconButton.outlined(
+      tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+      onPressed: () => Navigator.of(context).maybePop(),
+      icon: const Icon(Icons.arrow_back_rounded, size: 20),
+      style: IconButton.styleFrom(
+        foregroundColor: scheme.onSurface,
+        backgroundColor: scheme.surfaceContainerLowest,
+        side: BorderSide(color: scheme.outlineVariant),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        fixedSize: const Size.square(40),
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.padded,
       ),
     );
   }
@@ -189,21 +190,31 @@ class _BackButton extends StatelessWidget {
 /// 三列统计卡（component_patterns.stat_card）。
 class StatCard extends StatelessWidget {
   final String label;
-  final String value;
+  final int? count;
+  final String? text;
   final String? suffix;
   final VoidCallback? onTap;
   final bool alert;
-  final bool isText; // 文本值（如「最常消耗」物品名）用小一号字重展示
 
   const StatCard({
     super.key,
     required this.label,
-    required this.value,
+    required int value,
     this.suffix,
     this.onTap,
     this.alert = false,
-    this.isText = false,
-  });
+  })  : count = value,
+        text = null;
+
+  const StatCard.text({
+    super.key,
+    required this.label,
+    required String value,
+    this.suffix,
+    this.onTap,
+    this.alert = false,
+  })  : count = null,
+        text = value;
 
   @override
   Widget build(BuildContext context) {
@@ -232,8 +243,8 @@ class StatCard extends StatelessWidget {
             children: [
               // Flexible 防止长文本值（最常消耗物品名）在窄卡内右溢出
               Flexible(
-                child: isText
-                    ? Text(value,
+                child: text != null
+                    ? Text(text!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -242,30 +253,28 @@ class StatCard extends StatelessWidget {
                             color: alert
                                 ? scheme.onPrimaryContainer
                                 : scheme.onSurface))
-                    // 纯数字值：300ms count-up，数字"跑"出来（活力感；减弱动态直接呈现终值）
+                    // 对原始件数做动画，只在显示时添加千分位。
                     : TweenAnimationBuilder<double>(
-                        tween: Tween(begin: 0, end: 1),
+                        tween: Tween(begin: 0, end: count!.toDouble()),
                         duration: disableAnimationsOf(context)
                             ? Duration.zero
                             : const Duration(milliseconds: 500),
                         curve: Curves.easeOutCubic,
-                        builder: (context, t, _) {
-                          final numVal = num.tryParse(value) ?? 0;
-                          final current = (numVal * t);
-                          final shown = numVal is int || numVal == current.roundToDouble()
-                              ? current.round()
-                              : (current * 10).round() / 10;
-                          return Text('$shown',
-                              style: TextStyle(
-                                  fontSize: 26,
-                                  fontWeight: FontWeight.w700,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures()
-                                  ],
-                                  color: alert
-                                      ? scheme.onPrimaryContainer
-                                      : scheme.onSurface));
-                        },
+                        builder: (context, current, _) => FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            Fmt.count(current.round()),
+                            semanticsLabel: Fmt.count(count!),
+                            style: TextStyle(
+                              fontSize: 26,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                              color: alert
+                                  ? scheme.onPrimaryContainer
+                                  : scheme.onSurface,
+                            ),
+                          ),
+                        ),
                       ),
               ),
               if (suffix != null)
@@ -383,37 +392,35 @@ class _BreathingEmojiState extends State<_BreathingEmoji>
     vsync: this,
     duration: const Duration(milliseconds: 900),
   );
+  late final Animation<double> _scale = Tween(begin: 1.0, end: 1.06)
+      .chain(CurveTween(curve: Curves.easeInOut))
+      .animate(_controller);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (disableAnimationsOf(context)) {
+      _controller.reset();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    // 减弱动态：不启动循环，静止呈现
-    if (disableAnimationsOf(context)) {
-      return _tray(1.0);
-    }
-    final scale = Tween(begin: 1.0, end: 1.06).animate(CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeInOut,
-    ));
-    _controller.repeat(reverse: true);
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) =>
-          Transform.scale(scale: scale.value, child: child),
-      child: _tray(1.0),
-    );
-  }
-
-  Widget _tray(double scale) {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
-      width: 56,
-      height: 56,
-      decoration: BoxDecoration(
-        color: scheme.primaryContainer,
-        shape: BoxShape.circle,
+    return ScaleTransition(
+      scale: _scale,
+      child: Container(
+        width: 56,
+        height: 56,
+        decoration: BoxDecoration(
+          color: scheme.primaryContainer,
+          shape: BoxShape.circle,
+        ),
+        alignment: Alignment.center,
+        child: Text(widget.emoji, style: const TextStyle(fontSize: 26)),
       ),
-      alignment: Alignment.center,
-      child: Text(widget.emoji, style: const TextStyle(fontSize: 26)),
     );
   }
 

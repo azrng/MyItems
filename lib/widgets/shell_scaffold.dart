@@ -17,11 +17,16 @@ class ShellScaffold extends ConsumerWidget {
   static final List<ScrollController> tabScrollControllers =
       List.generate(4, (_) => ScrollController());
 
-  static void _onTabTap(StatefulNavigationShell shell, int i) {
+  static void _onTabTap(
+      BuildContext context, StatefulNavigationShell shell, int i) {
     Haptics.selection();
     if (i == shell.currentIndex) {
       final sc = tabScrollControllers[i];
-      if (sc.hasClients && sc.offset > 0) {
+      if (sc.positions.any((p) => p.hasPixels && p.pixels > 0)) {
+        if (MediaQuery.disableAnimationsOf(context)) {
+          sc.jumpTo(0);
+          return;
+        }
         sc.animateTo(
           0,
           duration: const Duration(milliseconds: 300),
@@ -100,7 +105,7 @@ class ShellScaffold extends ConsumerWidget {
                           selected: current == i,
                           color: colors,
                           scheme: scheme,
-                          onTap: () => _onTabTap(shell, i),
+                          onTap: () => _onTabTap(context, shell, i),
                         ),
                       ],
                     ],
@@ -141,29 +146,34 @@ class _TabItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final fg = selected ? scheme.onPrimaryContainer : color.inkFaint;
     return Expanded(
-      flex: 3,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(26),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 22, color: fg),
-            const SizedBox(height: 2),
-            Text(label,
-                style: TextStyle(
-                    fontSize: 10, fontWeight: FontWeight.w900, color: fg)),
-            const SizedBox(height: 3),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              width: 4,
-              height: 4,
-              decoration: BoxDecoration(
-                color: selected ? scheme.primary : Colors.transparent,
-                shape: BoxShape.circle,
+      child: Semantics(
+        selected: selected,
+        button: true,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(26),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 22, color: fg),
+              const SizedBox(height: 2),
+              Text(label,
+                  style: TextStyle(
+                      fontSize: 10, fontWeight: FontWeight.w900, color: fg)),
+              const SizedBox(height: 3),
+              AnimatedContainer(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 200),
+                width: 4,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: selected ? scheme.primary : Colors.transparent,
+                  shape: BoxShape.circle,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -184,24 +194,22 @@ class _AddFabState extends State<_AddFab> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return GestureDetector(
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapUp: (_) => setState(() => _pressed = false),
-      onTapCancel: () => setState(() => _pressed = false),
-      onTap: widget.onTap,
-      child: AnimatedScale(
-        scale: _pressed ? 0.92 : 1.0,
-        duration: const Duration(milliseconds: 100),
-        curve: Curves.easeOut,
-        child: Material(
-          elevation: 0,
-          borderRadius: BorderRadius.circular(20),
-          child: Container(
-            width: 56,
-            height: 56,
+    final radius = BorderRadius.circular(20);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return Semantics(
+      label: '添加物品',
+      button: true,
+      child: Tooltip(
+        message: '添加物品',
+        excludeFromSemantics: true,
+        child: AnimatedScale(
+          scale: _pressed && !reduceMotion ? 0.92 : 1,
+          duration:
+              reduceMotion ? Duration.zero : const Duration(milliseconds: 100),
+          curve: Curves.easeOut,
+          child: DecoratedBox(
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              color: scheme.primary,
+              borderRadius: radius,
               boxShadow: [
                 BoxShadow(
                   color: scheme.onSurface.withValues(alpha: 0.28),
@@ -211,8 +219,21 @@ class _AddFabState extends State<_AddFab> {
                 ),
               ],
             ),
-            child:
-                Icon(Icons.add_rounded, color: scheme.onPrimary, size: 30),
+            child: Material(
+              color: scheme.primary,
+              borderRadius: radius,
+              child: InkWell(
+                borderRadius: radius,
+                onTap: widget.onTap,
+                onHighlightChanged: (pressed) =>
+                    setState(() => _pressed = pressed),
+                child: SizedBox.square(
+                  dimension: 56,
+                  child: Icon(Icons.add_rounded,
+                      color: scheme.onPrimary, size: 30),
+                ),
+              ),
+            ),
           ),
         ),
       ),

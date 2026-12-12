@@ -124,17 +124,17 @@ class _ArchivePageState extends ConsumerState<ArchivePage> {
               children: [
                 Expanded(
                   child: StatCard(
-                      label: '累计用完', value: '${stats.total}', suffix: '件'),
+                      label: '累计用完', value: stats.total, suffix: '件'),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: StatCard(
-                      label: '平均使用周期', value: '${stats.avgDays}', suffix: '天'),
+                      label: '平均使用周期', value: stats.avgDays, suffix: '天'),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: StatCard(
-                      label: '本月归档', value: '${stats.month}', suffix: '件'),
+                      label: '本月归档', value: stats.month, suffix: '件'),
                 ),
               ],
             ),

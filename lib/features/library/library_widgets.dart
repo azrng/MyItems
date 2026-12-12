@@ -8,6 +8,7 @@ import '../../core/utils/expiry_helper.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/result.dart';
 import '../../widgets/common.dart';
+import '../../widgets/expiry_date_picker.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/actions.dart';
 import '../../providers/inventory_providers.dart';
@@ -37,7 +38,7 @@ class ItemCard extends ConsumerWidget {
 
     // 入场弹跳：淡入 + 轻微上移 + scale 0.96→1（TweenAnimationBuilder 只在首帧播，
     // 滚动复用不重播，天然有界；减弱动态时零时长直接呈现）
-    Widget card = InkWell(
+    final card = InkWell(
       onTap: () {
         if (selecting) {
           // 必须赋新 Set：原地 add/remove 后回填同一实例，Riverpod 判 identical 不通知，UI 冻结
@@ -48,11 +49,12 @@ class ItemCard extends ConsumerWidget {
           context.push('/item/${v.item.id}');
         }
       },
-      onLongPress: () {
-        if (selecting) return;
-        ref.read(selectModeProvider.notifier).state = true;
-        ref.read(selectedIdsProvider.notifier).state = {v.item.id};
-      },
+      onLongPress: selecting
+          ? null
+          : () {
+              ref.read(selectModeProvider.notifier).state = true;
+              ref.read(selectedIdsProvider.notifier).state = {v.item.id};
+            },
       borderRadius: BorderRadius.circular(AppTheme.radiusLg),
       child: Container(
         padding: const EdgeInsets.all(12),
@@ -66,27 +68,22 @@ class ItemCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 if (selecting)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: Icon(
-                      selected
-                          ? Icons.check_circle_rounded
-                          : Icons.circle_outlined,
-                      size: 18,
-                      color: selected ? scheme.primary : c.inkFaint,
-                    ),
+                  Icon(
+                    selected
+                        ? Icons.check_circle_rounded
+                        : Icons.circle_outlined,
+                    size: 18,
+                    color: selected ? scheme.primary : c.inkFaint,
                   )
                 else
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: Text(v.item.icon ?? '📦',
-                        style: const TextStyle(fontSize: 16)),
-                  ),
+                  Text(v.item.icon ?? '📦', style: const TextStyle(fontSize: 16)),
                 Tag.fromStatus(v.status, statusLabel, scheme, c),
-                const Spacer(),
                 if (v.hasOpened)
                   Tag('已开封',
                       bg: scheme.surfaceContainerHighest,
@@ -109,23 +106,18 @@ class ItemCard extends ConsumerWidget {
                   fontSize: 11, fontWeight: FontWeight.w600, color: c.inkFaint),
             ),
             const Spacer(),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
+            const SizedBox(height: 8),
+            Text.rich(TextSpan(
+              text: Fmt.quantity(v.totalRemaining),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
               children: [
-                Text(Fmt.quantity(v.totalRemaining),
-                    style: const TextStyle(
-                        fontSize: 18, fontWeight: FontWeight.w700)),
-                Text(
-                  ' ${v.primaryBatch?.unit ?? '件'}'
-                  '${v.percent < 100 ? ' · $percentText' : ''}',
-                  style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: c.inkFaint),
+                TextSpan(
+                  text: ' ${v.primaryBatch?.unit ?? '件'}'
+                      '${v.percent < 100 ? ' · $percentText' : ''}',
+                  style: TextStyle(fontSize: 11, color: c.inkFaint),
                 ),
               ],
-            ),
+            )),
             const SizedBox(height: 6),
             Meter(value: v.percent / 100),
             const SizedBox(height: 8),
@@ -135,22 +127,26 @@ class ItemCard extends ConsumerWidget {
                 child: Tag('剩 $percentText · 余量低',
                     bg: scheme.primaryContainer, fg: scheme.onPrimaryContainer),
               ),
-            if (consumable)
+            if (consumable && !selecting)
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   _StepBtn(
                     icon: Icons.remove_rounded,
+                    tooltip: '消耗 1 ${v.primaryBatch?.unit ?? '件'}${v.item.name}',
                     onTap: () => _quickConsume(context, ref),
                   ),
                   _StepBtn(
                     icon: Icons.add_rounded,
+                    tooltip: '再次入库，${v.item.name}',
                     accent: true,
                     onTap: () => showQuickIntakeSheet(context,
                         item: v.item, primary: v.primaryBatch),
                   ),
                 ],
               )
+            else if (consumable)
+              const SizedBox(height: kMinInteractiveDimension)
             else
               Text('耐用品 · 不参与消耗',
                   style: TextStyle(
@@ -174,7 +170,7 @@ class ItemCard extends ConsumerWidget {
           child: Transform.scale(scale: 0.96 + 0.04 * t, child: child),
         ),
       ),
-      child: card,
+      child: Semantics(selected: selecting ? selected : null, child: card),
     );
   }
 
@@ -210,31 +206,31 @@ class ItemCard extends ConsumerWidget {
 
 class _StepBtn extends StatelessWidget {
   final IconData icon;
+  final String tooltip;
   final bool accent;
   final VoidCallback onTap;
 
-  const _StepBtn(
-      {required this.icon, required this.onTap, this.accent = false});
+  const _StepBtn({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.accent = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        // 触摸目标 48x48（design-system touch_target.minimum_android）
-        width: 48,
-        height: 48,
-        decoration: BoxDecoration(
-          color:
-              accent ? scheme.primaryContainer : scheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Icon(icon,
-            size: 20,
-            color:
-                accent ? scheme.onPrimaryContainer : scheme.onSurfaceVariant),
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onTap,
+      icon: Icon(icon, size: 20),
+      style: IconButton.styleFrom(
+        minimumSize: const Size.square(kMinInteractiveDimension),
+        backgroundColor:
+            accent ? scheme.primaryContainer : scheme.surfaceContainerHighest,
+        foregroundColor:
+            accent ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
   }
@@ -505,17 +501,13 @@ Future<void> showQuickIntakeSheet(BuildContext context,
                   const Spacer(),
                   TextButton(
                     onPressed: () async {
-                      final d = await showDatePicker(
-                        context: context,
-                        initialDate: expiry ??
-                            DateTime.now().add(const Duration(days: 7)),
-                        firstDate:
-                            DateTime.now().subtract(const Duration(days: 1)),
-                        lastDate:
-                            DateTime.now().add(const Duration(days: 3650)),
+                      final d = await showExpiryDatePicker(
+                        context,
+                        selectedDate: expiry,
+                        allowYesterday: true,
                       );
                       // 必须 setState 刷新按钮文案，否则选完仍显示旧占位
-                      if (d != null) setExpiry(() => expiry = d);
+                      if (context.mounted && d != null) setExpiry(() => expiry = d);
                     },
                     child:
                         Text(expiry == null ? '沿用上次（可改）' : Fmt.date(expiry!)),

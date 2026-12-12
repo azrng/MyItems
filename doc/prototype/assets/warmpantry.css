@@ -92,10 +92,11 @@ a{color:inherit}
 
 .tag{display:inline-flex;align-items:center;gap:4px;border-radius:8px;padding:3px 8px;font-size:10.5px;font-weight:900}
 .t-red{background:var(--danger-soft);color:var(--danger-text)}
-.t-org{background:var(--accent-soft);color:var(--accent-deep)}
+.t-org{background:var(--accent-soft);color:var(--on-accent)}
+html.dark .t-org{color:var(--accent-deep)}
 .t-yel{background:var(--gold-soft);color:var(--gold-text)}
 .t-grn{background:var(--olive-soft);color:var(--olive-text)}
-.t-gry{background:var(--cream-2);color:var(--ink-faint)}
+.t-gry{background:var(--cream-2);color:var(--ink-soft)}
 .t-teal{background:var(--teal-soft);color:var(--teal-text)}
 .t-violet{background:var(--violet-soft);color:var(--violet-text)}
 .t-rose{background:var(--rose-soft);color:var(--rose-text)}

@@ -16,40 +16,48 @@
 <div class="app pad" id="v-lib">
   <div class="home-head rv">
     <div class="greet"><h1>物品库 📦</h1><p>共 <b id="libCountVal" style="font-family:var(--f-num);color:var(--accent-deep)">86</b> 件在库 · 覆盖 9 个存放点</p></div>
-    <a class="bell" href="categories.html" style="text-decoration:none"><svg class="ic"><use href="#i-cat"/></svg></a>
+    <a class="bell" href="categories.html" aria-label="分类管理" style="text-decoration:none"><svg class="ic"><use href="#i-cat"/></svg></a>
   </div>
   <div class="searchbar rv">
     <svg class="ic"><use href="#i-search"/></svg>
-    <input placeholder="搜索名称 / 备注 / 存放位置…">
+    <input id="libSearch" type="search" aria-label="搜索物品" placeholder="搜索名称 / 备注 / 存放位置…">
   </div>
   <div class="cat-chips rv" id="libChips">
-    <span class="chip act">全部 86</span>
-    <span class="chip">🥕 食品食材 28</span>
-    <span class="chip">🧹 日用清洁 14</span>
-    <span class="chip">💊 药品保健 13</span>
-    <span class="chip">💄 美妆护肤 7</span>
-    <span class="chip">🧃 酒水饮料 8</span>
-    <span class="chip">🍳 厨房小物 8</span>
-    <span class="chip">🔌 数码周边 4</span>
-    <span class="chip">📦 其他 4</span>
+    <span class="chip act" data-category="">全部 86</span>
+    <span class="chip" data-category="food">🥕 食品食材 28</span>
+    <span class="chip" data-category="household">🧹 日用清洁 14</span>
+    <span class="chip" data-category="medicine">💊 药品保健 13</span>
+    <span class="chip" data-category="beauty">💄 美妆护肤 7</span>
+    <span class="chip" data-category="drink">🧃 酒水饮料 8</span>
+    <span class="chip" data-category="kitchen">🍳 厨房小物 8</span>
+    <span class="chip" data-category="digital">🔌 数码周边 4</span>
+    <span class="chip" data-category="other">📦 其他 4</span>
   </div>
   <div class="cat-chips rv" style="padding-top:0">
     <span class="chip" id="locFilterChip" style="border-style:dashed;cursor:pointer">📍 全部位置 ▾</span>
     <span class="chip" id="sortChip" style="border-style:dashed;cursor:pointer">⏱ 到期时间 ↑</span>
   </div>
   <div class="grid">
-    <article class="itemc rv"><div class="thumb" style="background:var(--danger-soft)"><span class="badge tag t-red">还剩2天</span>🍞</div><b>全麦吐司</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>冰箱冷藏 · 450g</div><div class="meter"><i style="width:65%"></i></div><div class="qtyrow"><span class="low-tag">已开封</span><div class="stepper"><span class="stepb">−</span>1<span class="stepb">＋</span></div></div></article>
-    <article class="itemc rv"><div class="thumb" style="background:var(--accent-soft)"><span class="badge tag t-org">还剩3天</span>🥛</div><b>鲜牛奶 250ml</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>冰箱冷藏 · ×12 盒</div><div class="meter"><i style="width:82%"></i></div><div class="qtyrow"><span style="color:var(--ink-faint);font-size:11px;font-weight:800">整箱</span><div class="stepper"><span class="stepb">−</span>2<span class="stepb">＋</span></div></div></article>
-    <article class="itemc rv"><div class="thumb" style="background:var(--teal-soft)"><span class="badge tag t-gry">余量低</span>🧴</div><b>氨基酸洗发水</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>卫生间置物架 · 500ml</div><div class="meter"><i class="fill-danger" style="width:24%"></i></div><div class="qtyrow"><span class="low-tag">剩 25%</span><div class="stepper"><span class="stepb">−</span>1<span class="stepb">＋</span></div></div></article>
-    <article class="itemc rv"><div class="thumb" style="background:var(--teal-soft)"><span class="badge tag t-grn">安全</span>🧻</div><b>原木抽纸</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>客厅电视柜 · 100抽×8</div><div class="meter"><i style="width:90%"></i></div><div class="qtyrow"><span></span><div class="stepper"><span class="stepb">−</span>5<span class="stepb">＋</span></div></div></article>
-    <article class="itemc rv"><div class="thumb" style="background:var(--gold-soft)"><span class="badge tag t-grn">安全</span>☕</div><b>挂耳咖啡礼盒</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>厨房吊柜 · 10颗/盒</div><div class="meter"><i style="width:70%"></i></div><div class="qtyrow"><span></span><div class="stepper"><span class="stepb">−</span>3<span class="stepb">＋</span></div></div></article>
-    <article class="itemc rv"><div class="thumb" style="background:var(--gold-soft)"><span class="badge tag t-yel">开封注意</span>🍯</div><b>槐花蜂蜜</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>厨房吊柜 · 500g</div><div class="meter"><i style="width:55%"></i></div><div class="qtyrow"><span style="color:var(--ink-faint);font-size:11px;font-weight:800">开封150天</span><div class="stepper"><span class="stepb">−</span>1<span class="stepb">＋</span></div></div></article>
-    <article class="itemc rv"><div class="thumb" style="background:var(--rose-soft)"><span class="badge tag t-yel">6个月内</span>🧊</div><b>补水面膜</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>梳妆台抽屉 · 5片装</div><div class="meter"><i style="width:45%"></i></div><div class="qtyrow"><span></span><div class="stepper"><span class="stepb">−</span>1<span class="stepb">＋</span></div></div></article>
-    <article class="itemc rv"><div class="thumb" style="background:var(--violet-soft)"><span class="badge tag t-org">还剩5天</span>💊</div><b>维C泡腾片</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>家庭药箱 · 20片</div><div class="meter"><i style="width:38%"></i></div><div class="qtyrow"><span></span><div class="stepper"><span class="stepb">−</span>2<span class="stepb">＋</span></div></div></article>
-    <article class="itemc rv"><div class="thumb" style="background:var(--teal-soft)"><span class="badge tag t-gry">余量低</span>🧽</div><b>厨房双面海绵</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>水槽收纳篮 · 3片</div><div class="meter"><i class="fill-danger" style="width:15%"></i></div><div class="qtyrow"><span class="low-tag">剩15%</span><div class="stepper"><span class="stepb">−</span>1<span class="stepb">＋</span></div></div></article>
-    <article class="itemc rv"><div class="thumb" style="background:var(--gold-soft)"><span class="badge tag t-grn">安全</span>🌰</div><b>每日坚果</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>玄关收纳柜 · 30日装</div><div class="meter"><i style="width:96%"></i></div><div class="qtyrow"><span></span><div class="stepper"><span class="stepb">−</span>1<span class="stepb">＋</span></div></div></article>
+    <article class="itemc rv" data-category="food"><div class="thumb" style="background:var(--danger-soft)"><span class="badge tag t-red">还剩2天</span>🍞</div><b>全麦吐司</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>冰箱冷藏 · 450g</div><div class="meter"><i style="width:65%"></i></div><div class="qtyrow"><span class="low-tag">已开封</span><div class="stepper"><span class="stepb">−</span>1<span class="stepb">＋</span></div></div></article>
+    <article class="itemc rv" data-category="food"><div class="thumb" style="background:var(--accent-soft)"><span class="badge tag t-org">还剩3天</span>🥛</div><b>鲜牛奶 250ml</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>冰箱冷藏 · ×12 盒</div><div class="meter"><i style="width:82%"></i></div><div class="qtyrow"><span style="color:var(--ink-faint);font-size:11px;font-weight:800">整箱</span><div class="stepper"><span class="stepb">−</span>2<span class="stepb">＋</span></div></div></article>
+    <article class="itemc rv" data-category="household"><div class="thumb" style="background:var(--teal-soft)"><span class="badge tag t-gry">余量低</span>🧴</div><b>氨基酸洗发水</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>卫生间置物架 · 500ml</div><div class="meter"><i class="fill-danger" style="width:24%"></i></div><div class="qtyrow"><span class="low-tag">剩 25%</span><div class="stepper"><span class="stepb">−</span>1<span class="stepb">＋</span></div></div></article>
+    <article class="itemc rv" data-category="household"><div class="thumb" style="background:var(--teal-soft)"><span class="badge tag t-grn">安全</span>🧻</div><b>原木抽纸</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>客厅电视柜 · 100抽×8</div><div class="meter"><i style="width:90%"></i></div><div class="qtyrow"><span></span><div class="stepper"><span class="stepb">−</span>5<span class="stepb">＋</span></div></div></article>
+    <article class="itemc rv" data-category="drink"><div class="thumb" style="background:var(--gold-soft)"><span class="badge tag t-grn">安全</span>☕</div><b>挂耳咖啡礼盒</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>厨房吊柜 · 10颗/盒</div><div class="meter"><i style="width:70%"></i></div><div class="qtyrow"><span></span><div class="stepper"><span class="stepb">−</span>3<span class="stepb">＋</span></div></div></article>
+    <article class="itemc rv" data-category="food"><div class="thumb" style="background:var(--gold-soft)"><span class="badge tag t-yel">开封注意</span>🍯</div><b>槐花蜂蜜</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>厨房吊柜 · 500g</div><div class="meter"><i style="width:55%"></i></div><div class="qtyrow"><span style="color:var(--ink-faint);font-size:11px;font-weight:800">开封150天</span><div class="stepper"><span class="stepb">−</span>1<span class="stepb">＋</span></div></div></article>
+    <article class="itemc rv" data-category="beauty"><div class="thumb" style="background:var(--rose-soft)"><span class="badge tag t-yel">6个月内</span>🧊</div><b>补水面膜</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>梳妆台抽屉 · 5片装</div><div class="meter"><i style="width:45%"></i></div><div class="qtyrow"><span></span><div class="stepper"><span class="stepb">−</span>1<span class="stepb">＋</span></div></div></article>
+    <article class="itemc rv" data-category="medicine"><div class="thumb" style="background:var(--violet-soft)"><span class="badge tag t-org">还剩5天</span>💊</div><b>维C泡腾片</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>家庭药箱 · 20片</div><div class="meter"><i style="width:38%"></i></div><div class="qtyrow"><span></span><div class="stepper"><span class="stepb">−</span>2<span class="stepb">＋</span></div></div></article>
+    <article class="itemc rv" data-category="kitchen"><div class="thumb" style="background:var(--teal-soft)"><span class="badge tag t-gry">余量低</span>🧽</div><b>厨房双面海绵</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>水槽收纳篮 · 3片</div><div class="meter"><i class="fill-danger" style="width:15%"></i></div><div class="qtyrow"><span class="low-tag">剩15%</span><div class="stepper"><span class="stepb">−</span>1<span class="stepb">＋</span></div></div></article>
+    <article class="itemc rv" data-category="food"><div class="thumb" style="background:var(--gold-soft)"><span class="badge tag t-grn">安全</span>🌰</div><b>每日坚果</b><div class="meta"><svg class="ic" style="width:11px;height:11px"><use href="#i-pin"/></svg>玄关收纳柜 · 30日装</div><div class="meter"><i style="width:96%"></i></div><div class="qtyrow"><span></span><div class="stepper"><span class="stepb">−</span>1<span class="stepb">＋</span></div></div></article>
   </div>
-  <p class="notice rv">💡 点卡片进物品详情（批次 / 开封 / 余量校正）；「−」消耗 5 秒内可撤销；「＋」按上次规格快捷再入库；长按可多选批量调整与快捷开封</p>
+  <div id="libFilterEmpty" hidden>
+    <div class="empty">
+      <div class="empty-ico">🔎</div>
+      <h3>没有匹配的物品</h3>
+      <p>试试其他关键词、分类或存放位置</p>
+      <button class="btn primary" type="button" id="libClearFilters">清除筛选</button>
+    </div>
+  </div>
+  <p class="notice rv" id="libHint">轻点卡片查看详情，长按可多选。多选时轻点卡片可选中或取消选择。</p>
 </div>
 
 <nav class="tabbar">

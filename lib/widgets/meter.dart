@@ -12,31 +12,32 @@ class Meter extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final clamped = value.clamp(0.0, 1.0);
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: clamped),
-      duration: const Duration(milliseconds: 400),
-      curve: Curves.easeOutCubic,
-      builder: (context, v, _) {
-        return LayoutBuilder(builder: (context, box) {
-          return Container(
-            height: height,
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Container(
-                width: box.maxWidth * v,
+    return SizedBox(
+        height: height,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: clamped),
+          duration: const Duration(milliseconds: 400),
+          curve: Curves.easeOutCubic,
+          builder: (context, v, _) {
+            return LayoutBuilder(builder: (context, box) {
+              return Container(
                 decoration: BoxDecoration(
-                  color: color ?? scheme.primary,
+                  color: scheme.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(4),
                 ),
-              ),
-            ),
-          );
-        });
-      },
-    );
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    width: box.maxWidth * v,
+                    decoration: BoxDecoration(
+                      color: color ?? scheme.primary,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+              );
+            });
+          },
+        ));
   }
 }

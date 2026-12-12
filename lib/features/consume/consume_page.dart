@@ -91,19 +91,18 @@ class _ConsumePageState extends ConsumerState<ConsumePage> {
                   Expanded(
                     child: StatCard(
                         label: '本月消耗',
-                        value: Fmt.count(monthly.monthCount),
+                        value: monthly.monthCount,
                         suffix: '件'),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: StatCard(
-                        label: '最常消耗', value: monthly.topItem, isText: true),
+                    child: StatCard.text(label: '最常消耗', value: monthly.topItem),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: StatCard(
                         label: '节流成就',
-                        value: monthly.thrift > 0 ? '${monthly.thrift}' : '0',
+                        value: monthly.thrift,
                         suffix: monthly.thrift > 0 ? '件 ↓' : '件'),
                   ),
                 ],
